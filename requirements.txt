@@ -1,0 +1,9 @@
+pyserial>=3.5
+requests>=2.31
+winrt-Windows.UI.Notifications
+winrt-Windows.UI.Notifications.Management
+winrt-Windows.Foundation
+winrt-Windows.Foundation.Collections
+winrt-Windows.ApplicationModel
+winrt-Windows.Data.Xml.Dom
+winrt-Windows.Media.Control

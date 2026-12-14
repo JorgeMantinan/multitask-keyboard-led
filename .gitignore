@@ -1,0 +1,21 @@
+__pycache__/
+*.py[cod]
+*$py.class
+
+# entornos virtuales
+.venv/
+venv/
+env/
+
+# editores / SO
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# la configuración y los secretos viven en %APPDATA%\keybow-desk,
+# nunca en el repo
+config.json
+secrets.json
+*.log
