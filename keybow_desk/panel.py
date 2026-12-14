@@ -1080,9 +1080,14 @@ class KeybowDesk(tk.Tk):
             d_mode, d_rgb = device.get(n, ("?", (0, 0, 0)))
             p_mode = self.key_modes.get(n, "solid")
             p_rgb = self.key_colors.get(n, (0, 0, 0))
-            # «apagado» del panel == «off» del teclado
+            # «apagado» del panel == «off» del teclado. OJO: el firmware
+            # reporta su estado «apagado» como mode=1 (solid) con color
+            # negro, no como mode=0; si solo se miraba el mode, cada tecla
+            # negra salía como DESAJUSTE en cada comprobación y se
+            # reenviaba «LED n OFF» sin parar (ruido en el registro y en
+            # el bus serie).
             p_off = (p_mode == "solid" and p_rgb == (0, 0, 0))
-            d_off = (d_mode == "off")
+            d_off = (d_mode == "off") or (d_rgb == (0, 0, 0))
             coincide = (p_off == d_off) and (
                 p_off or (d_rgb == p_rgb and d_mode == p_mode))
             if coincide:
@@ -1244,11 +1249,15 @@ class KeybowDesk(tk.Tk):
                               % (n, exc))
         except Exception as exc:
             self._log("serial", "no se pudo aplicar la config: %r" % exc)
-        # el fichero del teclado debe reflejar el config: si no, al
-        # reiniciarse el Keybow SIN la app (desenchufar/enchufar) volvería
-        # a un mapa viejo y una tecla recién asignada quedaría muerta
-        if self._write_remote_keymap():
-            self._log("config", "keymap.json sincronizado con el config")
+        # el fichero del teclado debe reflejar el config… pero SOLO si
+        # ha cambiado: reescribirlo sin cambios recargaba el firmware
+        # (BOOT) en bucle y el teclado parpadeaba sin parar
+        res = self._write_remote_keymap()
+        if res == "escrito":
+            self._log("config", "keymap.json escrito en la unidad "
+                                "(el teclado se recarga)")
+        elif res == "igual":
+            self._log("config", "keymap.json sin cambios (no se toca)")
         # vuelco el mapa real que maneja ESTA instancia: así se ve si el
         # config en memoria difiere del fichero
         self._log("config", "mapa de teclas en memoria:")
@@ -1304,13 +1313,26 @@ class KeybowDesk(tk.Tk):
                                  entry.get("owner") or "")
         self.link.brightness(self.conf["brightness"])
         self._log("config", "guardado en %s" % cfg.CONFIG_PATH)
-        if ok:
+        if ok == "escrito":
             self._log("config", "keymap.json escrito en %s" % self.drive)
+        elif ok == "igual":
+            self._log("config", "keymap.json ya estaba al día")
         else:
             self._log("config", "AVISO: no se pudo escribir keymap.json "
                                 "en la unidad del teclado")
 
     def _write_remote_keymap(self):
+        """Escribe `keymap.json` en la unidad del teclado SOLO si cambió.
+
+        Devuelve "escrito" | "igual" | False (error o sin unidad).
+
+        No tocar el fichero si ya es igual es CRUCIAL: escribir en la
+        unidad CIRCUITPY hace que CircuitPython recargue el código (BOOT)
+        y, como el arranque del firmware vuelve a llamar a
+        `_initial_push`, se volvía a escribir → **BUCLE**: el teclado se
+        reiniciaba cada pocos segundos y sus LED se encendían con los
+        colores de keymap.json (parpadeo constante en todo el teclado).
+        """
         if not self.drive:
             return False
         try:
@@ -1321,13 +1343,25 @@ class KeybowDesk(tk.Tk):
                 keys.append({"a": e.get("action", "none"),
                              "n": e.get("owner") or "",
                              "c": list(rgb)})
+            nuevo = {"v": 1, "keys": keys}
+            final = self.drive + "keymap.json"
+
+            # ¿ya está escrito con este mismo contenido? -> NO se toca
+            # (también se compara por contenido y no por texto, para que
+            # un formato distinto no dispare una reescritura inútil)
+            try:
+                with open(final, encoding="utf-8") as fh:
+                    if json.load(fh) == nuevo:
+                        return "igual"
+            except Exception:
+                pass                    # no existe o ilegible: se escribe
+
             # se escribe en un temporal y se renombra: si se cortara a
             # mitad (o el firmware lo estuviera leyendo) el fichero
             # principal nunca quedaría vacío/corrupto
-            final = self.drive + "keymap.json"
             tmp = self.drive + "keymap.tmp"
             with open(tmp, "w", encoding="utf-8") as fh:
-                json.dump({"v": 1, "keys": keys}, fh)
+                json.dump(nuevo, fh)
                 fh.flush()
                 os.fsync(fh.fileno())
             os.replace(tmp, final)
@@ -1336,7 +1370,7 @@ class KeybowDesk(tk.Tk):
                 data = json.load(fh)
             if not isinstance(data, dict) or len(data.get("keys", [])) != 16:
                 raise ValueError("keymap.json inválido tras escribir")
-            return True
+            return "escrito"
         except Exception as exc:
             self._log("config", "keymap.json: %r" % exc)
             return False
