@@ -182,7 +182,9 @@ EVT DOWN <n>   EVT UP <n>
    `C:\Users\Jorge` nunca se cuela.
 6. **«Recargar proyectos»** vuelve a leer el servidor, descarta el reparto
    automático y **suelta los proyectos ya cerrados**: si cierras uno, su
-   botón desaparece.
+   botón desaparece. Además **abre en VS Code los proyectos de la lista
+   de arriba** (las 8 filas P1..P8) que no tuvieran ventana, por el mismo
+   camino que el botón de VS Code. «Descubrir» solo refresca el servidor.
 
 **Estados** (ver tabla anterior). Asigna cada slot a un proyecto con el
 desplegable o déjalo en «(automático)».
@@ -285,7 +287,15 @@ proyecto (VS Code, Windows Terminal… buscan por el nombre de la carpeta) y,
 si no está abierta, la abre con `opencode --continue`. De paso se apaga el
 parpadeo de «TERMINADO».
 
-**«Recargar proyectos»** vuelve a leer el servidor y refresca la lista.
+**«Recargar proyectos»** vuelve a leer el servidor, refresca la lista y
+después **abre en VS Code los proyectos de la lista de arriba** (las 8
+filas P1..P8) que no tengan ventana, con la misma malla y terminal.
+
+> Usa **esa** lista y no la de carpetas de esta tarjeta (`vsc.folders`).
+> Las ventanas que ya existen no se tocan: no se duplican y no se les
+> vuelve a teclear la macro del terminal. Si todo está ya abierto, el
+> registro pone *«VS Code ya está abierto con los N proyectos de la lista
+> de arriba»* y no se abre nada.
 
 ---
 
