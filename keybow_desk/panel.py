@@ -339,7 +339,11 @@ class KeybowDesk(tk.Tk):
                      "parpadeo = TERMINADO (o esperándote).")
                  ).pack(padx=10, pady=(0, 4), fill="x")
         self._btn(fr, "Limpiar «terminado»", self._oc_clear).pack(side="left")
-        self._btn(fr, "Recargar proyectos", self._oc_discover).pack(
+        # «Recargar» además abre en VS Code los proyectos de la lista de
+        # ARRIBO (filas P1..P8) si no estaban abiertos; «Descubrir»
+        # (arriba) solo refresca el servidor
+        self._btn(fr, "Recargar proyectos",
+                  lambda: self._oc_discover(True)).pack(
             side="left", padx=8)
 
         g = self._card(right, "Gmail · correo nuevo", "gmail")
@@ -1485,14 +1489,25 @@ class KeybowDesk(tk.Tk):
         self.post_ui(("log", source, text))
 
     # ----------------------------------------------------------- acciones
-    def _oc_discover(self):
+    def _oc_discover(self, abrir_vsc=False):
+        """Descubre el servidor de OpenCode y recarga la lista de proyectos.
+
+        `abrir_vsc` es True cuando lo lanza el botón «Recargar proyectos»
+        (no «Descubrir»): en ese caso, si VS Code no está abierto con los
+        proyectos de la lista de arriba (filas P1..P8), se abren solos
+        como con el botón de VS Code.
+        """
         self.conf["opencode"]["url"] = self.var_oc_url.get().strip()
         o = self.integrations["opencode"]
         o.base = self.conf["opencode"]["url"].rstrip("/")
-        threading.Thread(target=self._oc_discover_worker, daemon=True,
-                         name="oc-discover").start()
+        if abrir_vsc:
+            # se lee aquí (hilo de Tk) y no en el worker: no se puede tocar
+            # un var de Tk desde otro hilo
+            self.conf["vsc"]["command"] = self.var_vsc_cmd.get().strip()
+        threading.Thread(target=self._oc_discover_worker, args=(abrir_vsc,),
+                         daemon=True, name="oc-discover").start()
 
-    def _oc_discover_worker(self):
+    def _oc_discover_worker(self, abrir_vsc=False):
         o = self.integrations["opencode"]
         base = o.discover()
         if base:
@@ -1502,6 +1517,14 @@ class KeybowDesk(tk.Tk):
             # además de recargar la lista, se sueltan los proyectos que
             # ya no están abiertos: si cierras uno, su botón desaparece
             o.reload()
+            # «Recargar proyectos»: si VS Code no estaba abierto con los
+            # proyectos de la lista de ARRIBO (filas P1..P8), se abren
+            # ahora por el mismo camino que el botón de VS Code; los que
+            # ya estaban abiertos no se tocan
+            if abrir_vsc:
+                vsc = self.integrations.get("vsc")
+                if vsc is not None:
+                    vsc.open_missing()
         else:
             self._log("opencode", "no hay servidor de OpenCode en marcha")
 

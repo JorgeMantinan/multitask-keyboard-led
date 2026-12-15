@@ -430,6 +430,15 @@ class VSCode(Integration):
             self.status("sin carpetas que abrir", "warn")
             self.log("ninguna de las carpetas configuradas existe en disco")
             return
+        self._open(argv, folders)
+
+    def _open(self, argv, folders):
+        """El camino común de apertura: `code --new-window` por carpeta,
+        malla en pantalla, terminal y comando en cada ventana.
+
+        Es lo que hacía `open_all` al final; se separa para poder reusarlo
+        desde `open_missing` sin duplicar la lógica.
+        """
         self.busy = True
         self.status("abriendo %d ventanas…" % len(folders), "busy")
         self.log("VS Code: " + ", ".join(base_name(f) for f in folders))
@@ -437,6 +446,64 @@ class VSCode(Integration):
             self._do_open(argv, folders)
         finally:
             self.busy = False
+
+    def _folders_lista_arriba(self):
+        """Carpetas de la lista de ARRIBO del panel (los 8 slots P1..P8).
+
+        A propósito NO usa `_folders()`: esa es la lista del botón
+        «Abrir todo en VS Code» (carpetas configuradas a mano en su
+        tarjeta + relleno por actividad reciente). «Recargar proyectos»
+        debe abrir lo que se ve en las filas de OpenCode, de arriba.
+        """
+        oc = getattr(self.app, "integrations", {}).get("opencode")
+        if oc is None or not hasattr(oc, "slot_folders"):
+            return []
+        try:
+            return [f for f in oc.slot_folders() if os.path.isdir(f)][:8]
+        except Exception as exc:
+            self.log("no se pudieron leer los proyectos de la lista: %r"
+                     % exc)
+            return []
+
+    def open_missing(self):
+        """Abre SOLO las carpetas de la lista de arriba sin ventana.
+
+        Es lo que hace «Recargar proyectos»: toma los proyectos de las
+        filas P1..P8 del panel y, si VS Code no está abierto con alguno,
+        lo abre por el MISMO camino que el botón de VS Code (malla +
+        terminal + `opencode --continue`).
+
+        Las ventanas que ya existen no se tocan: no se duplican y `_do_open`
+        ignora las que había antes de lanzar nada, así que no se les vuelve
+        a teclear la macro del terminal.
+        """
+        if self.busy:
+            self.log("ya hay una apertura en curso")
+            return False
+        folders = self._folders_lista_arriba()
+        if not folders:
+            self.log("la lista de arriba está vacía: no hay proyectos "
+                     "que abrir en VS Code")
+            return False
+        try:
+            abiertos = vscode_titles()
+        except Exception:
+            abiertos = set()
+        faltan = [f for f in folders
+                  if base_name(f).lower() not in abiertos]
+        if not faltan:
+            self.log("VS Code ya está abierto con los %d proyectos de la "
+                     "lista de arriba" % len(folders))
+            return False
+        argv = code_argv()
+        if argv is None:
+            self.status("no se encontró el CLI de VS Code", "error")
+            self.log("instala VS Code o márcalo en 'Add to PATH'")
+            return False
+        self.log("VS Code no estaba abierto con %d/%d proyecto(s) de la "
+                 "lista de arriba: abriendo…" % (len(faltan), len(folders)))
+        self._open(argv, faltan)
+        return True
 
     @staticmethod
     def _work_area(hwnd=None):

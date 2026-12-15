@@ -442,6 +442,30 @@ class OpenCode(Integration):
         # estado, para que el panel refleje el recálculo al instante
         self.refresh(force=True)
 
+    def slot_folders(self):
+        """Carpetas de los proyectos que ocupan los 8 slots (lista de arriba).
+
+        Es lo que se ve en el panel fila a fila (P1..P8), y NO la lista de
+        carpetas de la tarjeta de VS Code: «Recargar proyectos» abre ESTAS.
+
+        Incluye los slots elegidos a mano en el desplegable (aunque el
+        proyecto esté cerrado: se reescriben solos al refrescar) y los
+        automáticos (los que tienen sesión de OpenCode o ventana de VS
+        Code). El orden es el de los slots, para que P1 abra primero.
+        """
+        out, vistos = [], set()
+        for i in range(SLOTS):
+            pid = self.slot_project[i]
+            if not pid:
+                continue
+            path = (self._pid_dir.get(pid) or str(pid)).replace("/", "\\")
+            path = path.rstrip("\\")
+            if not path or path.lower() in vistos:
+                continue
+            vistos.add(path.lower())
+            out.append(path)
+        return out
+
     def _auto_assign(self, by_project, slots):
         """Asignación ESTABLE de proyectos a los slots en «(automático)».
 
