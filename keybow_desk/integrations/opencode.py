@@ -466,6 +466,38 @@ class OpenCode(Integration):
             out.append(path)
         return out
 
+    def _carpeta(self, pid):
+        """Carpeta (en minúsculas) de un proyecto.
+
+        OpenCode puede dar **dos IDs para la MISMA carpeta** (`designed`
+        aparece con `vcs=git` y sin vcs). Sin deducir la carpeta, las dos
+        variantes ocupaban DOS filas: una «trabajando…» y otra «sin
+        actividad».
+        """
+        if not pid:
+            return ""
+        path = (self._pid_dir.get(pid) or str(pid)).replace("/", "\\")
+        return path.lower().rstrip("\\")
+
+    def _mejor_pid(self, pid, by_project):
+        """El ID de esa carpeta que tiene sesión ahora mismo.
+
+        Si `designed` trabaja con el ID `0de9…` pero la fila guarda el
+        `3bee…` (el mismo proyecto, otro alta), se devuelve el que trabaja
+        para que la fila diga «trabajando…» y no «sin actividad».
+        """
+        c = self._carpeta(pid)
+        if not c:
+            return pid
+        mejor, n_mejor = pid, len(by_project.get(pid) or ())
+        for otro in by_project:
+            if otro == pid or self._carpeta(otro) != c:
+                continue
+            n = len(by_project[otro] or ())
+            if n > n_mejor:
+                mejor, n_mejor = otro, n
+        return mejor
+
     def _auto_assign(self, by_project, slots):
         """Asignación ESTABLE de proyectos a los slots en «(automático)».
 
@@ -476,39 +508,68 @@ class OpenCode(Integration):
         DOS teclas a la vez).
 
         Reglas:
-          * cada slot conserva SU proyecto **aunque su sesión desaparezca
-            un momento** de la lista de activas (si no, al volver el
-            proyecto se reasignaba a otro slot y el viejo seguía
+          * lo elegido **a mano** manda: ni su pid ni su carpeta (aunque
+            venga con otro ID) se pueden asignar a otra fila — antes salía
+            DOS veces («trabajando… D:» en dos teclas);
+          * cada fila automática conserva SU proyecto **aunque su sesión
+            desaparezca un momento** de la lista de activas (si no, al
+            volver el proyecto se reasignaba a otro slot y el viejo seguía
             recordándolo → dos botones con el mismo nombre);
+          * **una carpeta = una fila**: con dos IDs solo se usa el que
+            tiene sesión;
           * los proyectos nuevos van a los primeros slots sin dueño;
           * el orden de reparto es siempre el mismo (orden de carpeta).
         """
         disponibles = sorted((p for p in by_project if p),
                             key=self._sort_key)
         nuevo = {}
-        duenos = set()
+        duenos = set()                 # pids ya en una fila
+        carpetas = set()               # carpetas ya en una fila
 
-        # 1) cada slot conserva SU proyecto, con sesión o sin ella
+        # 0) lo elegido A MANO ocupa su carpeta desde el principio
         for i in range(SLOTS):
             if i < len(slots) and slots[i]:
+                duenos.add(slots[i])
+                carpetas.add(self._carpeta(slots[i]))
                 self._auto_map.pop(i, None)
-                continue
+
+        # 1) cada fila automática conserva SU proyecto, con sesión o sin ella
+        for i in range(SLOTS):
+            if i < len(slots) and slots[i]:
+                continue                       # ya la ocupa lo manual
             prev = self._auto_map.get(i)
             if prev is None or prev in duenos:
                 continue
             if self._is_ignored(prev):
                 # era una carpeta de sistema: se suelta el botón
                 continue
-            nuevo[i] = prev
-            duenos.add(prev)
+            c = self._carpeta(prev)
+            if c and c in carpetas:
+                continue                       # esa carpeta ya tiene fila
+            elegido = self._mejor_pid(prev, by_project)
+            if elegido in duenos:
+                continue
+            nuevo[i] = elegido
+            duenos.add(elegido)
+            carpetas.add(c)
 
-        # 2) los proyectos sin botón van a los primeros slots libres
+        # 2) los proyectos sin botón van a los primeros slots libres, UNO
+        #    por carpeta (dos IDs de la misma carpeta no llevan dos filas)
         libres = [i for i in range(SLOTS)
                   if i not in nuevo and not (i < len(slots) and slots[i])]
-        restantes = [p for p in disponibles if p not in duenos]
+        restantes, vistas = [], set()
+        for p in disponibles:
+            elegido = self._mejor_pid(p, by_project)
+            c = self._carpeta(elegido)
+            if elegido in duenos or (c and (c in carpetas or c in vistas)):
+                continue
+            if c:
+                vistas.add(c)
+            restantes.append(elegido)
         for i, p in zip(libres, restantes):
             nuevo[i] = p
             duenos.add(p)
+            carpetas.add(self._carpeta(p))
 
         self._auto_map = nuevo
         return nuevo
@@ -561,21 +622,30 @@ class OpenCode(Integration):
         states = []
         for i in range(SLOTS):
             pid = (slots[i] if i < len(slots) else None) or auto.get(i)
-            # un slot no puede conservar una carpeta de sistema
-            if pid is None and self._is_ignored(self.slot_project[i]):
+            if pid:
+                # dos IDs para la misma carpeta: si una variante está
+                # trabajando, es la que se pinta
+                pid = self._mejor_pid(pid, by_project)
+            if not pid or self._is_ignored(pid):
+                # fila sin proyecto (o carpeta de sistema): se vacía.
+                # ANTES se conservaba el valor viejo y la misma carpeta
+                # salía DOS veces: una «trabajando…» y otra «sin actividad»
+                if self.slot_project[i] is not None:
+                    self.slot_done[i] = False
                 self.slot_project[i] = None
-                self.slot_done[i] = False
+                self._painted[i] = ""
+                states.append("idle")
+                continue
             members = by_project.get(pid, set())
             busy = members & self.busy
-            if pid is not None:
-                # se RECUERDA aunque la sesión acabe: si no, al pulsar la
-                # tecla de un proyecto «TERMINADO» no se sabría qué carpeta
-                # abrir («no tiene carpeta asignada»)
-                if self.slot_project[i] not in (None, pid):
-                    # el botón cambió de proyecto: el TERMINADO anterior
-                    # era del anterior, no de este (no se hereda)
-                    self.slot_done[i] = False
-                self.slot_project[i] = pid
+            # se RECUERDA aunque la sesión acabe: si no, al pulsar la
+            # tecla de un proyecto «TERMINADO» no se sabría qué carpeta
+            # abrir («no tiene carpeta asignada»)
+            if self.slot_project[i] not in (None, pid):
+                # el botón cambió de proyecto: el TERMINADO anterior
+                # era del anterior, no de este (no se hereda)
+                self.slot_done[i] = False
+            self.slot_project[i] = pid
 
             if self.attention & members:
                 raw = "attention"

@@ -272,11 +272,24 @@ Si hay PR, el LED parpadea en magenta; se apaga al pulsar la tecla.
    | **5–8** | **máximo 4 en pantalla (2×2) y el resto solapándose encima** |
 
 3. En cada ventana: foco → **paleta de comandos** (`Ctrl+Shift+P`) →
-   `Terminal: Create New Terminal` → el comando configurado.
+   `Terminal: Kill All Terminals` → `Terminal: Create New Terminal` →
+   el comando configurado. **Resultado: UNA sola terminal por ventana.**
+
+   El paso de matar sirve para llevarse las terminales que VS Code
+   **restaura de la sesión anterior**: sin él, cada ventana se quedaba
+   con dos (la vacía restaurada + la nueva) y la vacía estorbaba al
+   ampliar el panel de terminales.
 
 Se usa la paleta y no un atajo con `` ` `` porque la distribución del
 teclado puede no tener esa tecla (p. ej. en español) y así no depende del
 idioma de VS Code.
+
+> **Nunca se abre VS Code en la unidad del teclado** (`D:\`, la
+> CIRCUITPY): cualquier fichero escrito ahí hace que CircuitPython
+> recargue el firmware (**BOOT**), y con él se apagan todos los LED —
+> incluidos los parpadeos de «TERMINADO». Se omite con aviso en el
+> registro: *«D:\ es la unidad del teclado (CIRCUITPY): no se abre VS
+> Code ahí»*.
 
 **`opencode --continue`** = «la última sesión»: hace lo mismo que
 `/sessions` + elegir la primera, pero sin navegación frágil. Puedes
@@ -375,6 +388,9 @@ schtasks /delete /tn "Keybow Desk (auto al conectar)"
 | LG: «objetivo … no es la LG» | `match` apunta a otra pantalla; elige la LG en el desplegable |
 | Un botón de proyecto no aparece | pulsa **«Recargar proyectos»** (o abre la ventana en VS Code) |
 | Los LED no se mueven al cambiar el panel | pulsa **Guardar** |
+| Se apagan todos los LED de golpe o desaparece un «TERMINADO» | el teclado hizo un **BOOT** (en el registro: `firmware: BOOT`); el panel ya repinta el estado después del vuelco |
+| Salen dos filas con el mismo proyecto | ya no: **una carpeta = una fila** (los dos IDs de OpenCode de `designed`/`vecinos`… se fusionan y manda el que tiene sesión) |
+| Dos «trabajando…» del mismo proyecto | pasaba si lo fijabas a mano en una fila: ahora lo manual ocupa su carpeta y no se duplica |
 | `keymap.json` desfasado | se reescribe solo en cada arranque; si no, pulsa **Guardar** |
 
 ---

@@ -30,6 +30,7 @@ VK_CONTROL = 0x11
 VK_SHIFT = 0x10
 VK_RETURN = 0x0D
 VK_KEY_P = 0x50
+VK_ESCAPE = 0x1B
 KEYEVENTF_KEYUP = 0x0002
 
 
@@ -438,7 +439,29 @@ class VSCode(Integration):
 
         Es lo que hacía `open_all` al final; se separa para poder reusarlo
         desde `open_missing` sin duplicar la lógica.
+
+        NUNCA se abre la unidad del teclado (CIRCUITPY): cualquier fichero
+        escrito ahí hace que CircuitPython recargue el firmware (BOOT),
+        y con él se apagan los LED — se perdían los parpadeos de
+        «TERMINADO» (P4) 3 s después de abrirse su terminal en `D:\\`.
         """
+        # la carpeta puede venir con / o con \ y con la unidad en
+        # cualquiera de las dos formas (D:, D:\, d:/…)
+        drive = os.path.splitdrive(
+            (getattr(self.app, "drive", None) or "").replace("/", "\\"))[0]
+        if drive:
+            d = drive.lower()
+            fuera = [f for f in folders
+                     if os.path.splitdrive(f.replace("/", "\\"))[0]
+                     .lower() == d]
+            if fuera:
+                self.log("%s es la unidad del teclado (CIRCUITPY): no se "
+                         "abre VS Code ahí, recargaría el firmware"
+                         % ", ".join(base_name(f) for f in fuera))
+                folders = [f for f in folders if f not in fuera]
+        if not folders:
+            self.log("no queda ninguna carpeta que abrir")
+            return False
         self.busy = True
         self.status("abriendo %d ventanas…" % len(folders), "busy")
         self.log("VS Code: " + ", ".join(base_name(f) for f in folders))
@@ -446,6 +469,7 @@ class VSCode(Integration):
             self._do_open(argv, folders)
         finally:
             self.busy = False
+        return True
 
     def _folders_lista_arriba(self):
         """Carpetas de la lista de ARRIBO del panel (los 8 slots P1..P8).
@@ -744,6 +768,25 @@ class VSCode(Integration):
         self.log("PASO 1: no se pudo mantener el foco en %s" % name)
         return False
 
+    def _palette(self, hwnd, name, query, espera=0.4):
+        """Paleta de comandos (Ctrl+Shift+P) → `query` → Intro.
+
+        Devuelve False si se perdió el foco: en ese caso NO se teclea nada
+        (la consulta se escribiría en otra aplicación o en el editor).
+        Después se manda Escape por si la consulta no existía y la paleta
+        se quedó abierta: si no, la siguiente pulsación de Ctrl+Shift+P la
+        cerraría y «Terminal: Create New Terminal» se escribiría en el
+        fichero.
+        """
+        self._hotkey(VK_CONTROL, VK_SHIFT, VK_KEY_P)
+        time.sleep(0.5)
+        if not self._ensure_focus(hwnd, name, tries=2, wait=0.25):
+            return False
+        self._type(query)
+        time.sleep(espera)
+        self._enter()
+        return True
+
     @staticmethod
     def _launch(argv, folder):
         """Abre `folder` en VS Code SIN ventana de consola.
@@ -816,16 +859,29 @@ class VSCode(Integration):
             if not self._ensure_focus(hwnd, name, wait=0.4):
                 continue
             time.sleep(0.3)
-            self._hotkey(VK_CONTROL, VK_SHIFT, VK_KEY_P)
-            time.sleep(0.5)
-            # se comprueba el foco ANTES de teclear: si se perdió, la
-            # macro se escribiría en otra aplicación
-            if not self._ensure_focus(hwnd, name, tries=2, wait=0.25):
-                continue
+            # 1) se cierran las terminales que VS Code haya restaurado de
+            #    la sesión anterior: sin esto la ventana quedaba con DOS
+            #    (la vacía de antes + la nueva) y la vacía estorbaba al
+            #    ampliar el panel de terminales
             try:
-                self._type("Terminal: Create New Terminal")
-                time.sleep(0.4)
-                self._enter()
+                if not self._palette(hwnd, name,
+                                     "Terminal: Kill All Terminals"):
+                    continue
+                time.sleep(0.8)
+                # si la consulta no existía —o el mando está deshabilitado
+                # porque no hay terminales— la paleta se queda abierta:
+                # Escape la cierra para que Ctrl+Shift+P no la alterne y
+                # la siguiente consulta se escriba en el editor
+                self._hotkey(VK_ESCAPE)
+                time.sleep(0.3)
+            except Exception as exc:
+                self.log("PASO 1: fallo cerrando terminales en %s: %r"
+                         % (name, exc))
+            # 2) terminal NUEVA + comando (una sola por ventana)
+            try:
+                if not self._palette(hwnd, name,
+                                     "Terminal: Create New Terminal"):
+                    continue
                 time.sleep(1.6)                # creación del terminal
                 if command:
                     if not self._ensure_focus(hwnd, name, tries=2, wait=0.25):

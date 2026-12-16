@@ -766,7 +766,7 @@ class KeybowDesk(tk.Tk):
         elif kind == "lgmode":
             self.var_lg_mode.set(msg[1])
         elif kind == "rebooted":
-            self.after(800, self._initial_push)
+            self.after(800, self._after_reboot)
         elif kind == "link":
             text, ok = msg[1], msg[2]
             self.var_link.set("● " + text)
@@ -1282,6 +1282,34 @@ class KeybowDesk(tk.Tk):
             else:
                 self.post_ui(("status", name, "desactivada", "off"))
 
+    def _after_reboot(self):
+        """Tras un reinicio del teclado: vuelco y repintado del estado.
+
+        `_initial_push` solo deja los colores de REPOSO: los indicadores
+        salen apagados, así que cualquier parpadeo de «TERMINADO» en
+        marcha moría con cada BOOT (P4 dejó de parpadear justo cuando el
+        teclado se reinició). Después del push se le pide a cada
+        integración que repinte LO QUE HAYA AHORA MISMO.
+        """
+        self._initial_push()
+        for integ in self.integrations.values():
+            fn = getattr(integ, "refresh", None)
+            if fn is None:
+                continue
+            try:
+                fn(force=True)
+            except TypeError:
+                # refresh() sin argumento (integraciones de otro estilo)
+                try:
+                    fn()
+                except Exception as exc:
+                    self._log("ui", "repintado de %s: %r"
+                              % (getattr(integ, "name", "?"), exc))
+            except Exception as exc:
+                self._log("ui", "repintado de %s: %r"
+                          % (getattr(integ, "name", "?"), exc))
+        self._log("led", "estado repintado tras el reinicio del teclado")
+
     def _brightness_changed(self):
         self.conf["brightness"] = int(self.var_bright.get())
         self.link.brightness(self.conf["brightness"])
@@ -1554,6 +1582,10 @@ class KeybowDesk(tk.Tk):
         idx = list(self._slot_vars).index(slot)
         name = self._slot_vars[slot].get()
         self.conf["opencode"]["slots"][idx] = self._project_names.get(name, "")
+        # se guarda YA: si no, lo que elijas a mano solo vivía en memoria
+        # y al reiniciar la app el slot volvía a «(automático)» (y el
+        # proyecto fijado desaparecía de la lista de arriba)
+        cfg.save(self.conf)
 
     def _pick_slot_color(self, slot):
         # Los 8 proyectos comparten un único color
