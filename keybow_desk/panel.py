@@ -805,6 +805,14 @@ class KeybowDesk(tk.Tk):
 
     def _paint_owner_off(self, owner):
         for n in self._keys_with_owner(owner):
+            # YA está apagada -> no se reenvía. El refresco llega a 2/s
+            # (los eventos de OpenCode) y reenviar el mismo «LED n OFF»
+            # llenaba el registro de comprobaciones sin cambiar nada.
+            # Si el teclado se desvía, lo corrige la autoreparación
+            # (GETLED cada 6 s), que SÍ llama a _paint_key directamente.
+            if self.key_modes.get(n) == "solid" \
+                    and self.key_colors.get(n) == (0, 0, 0):
+                continue
             self._paint_key(n, (0, 0, 0), "solid", 0)
 
     def _paint_owner(self, owner, color, mode, times, dimmed=False):
@@ -812,6 +820,11 @@ class KeybowDesk(tk.Tk):
         # tapan el foco. `dimmed` se ignora a proposito.
         rgb = cfg.hex_to_rgb(color)
         for n in self._keys_with_owner(owner):
+            # mismo estado en el panel y en el teclado -> no se reenvía
+            # (mismo motivo que en _paint_owner_off)
+            if times == 0 and self.key_modes.get(n) == mode \
+                    and self.key_colors.get(n) == rgb:
+                continue
             self._paint_key(n, rgb, mode, times)
 
     def _release_owner(self, owner):
@@ -921,6 +934,11 @@ class KeybowDesk(tk.Tk):
             return
         if line.startswith("ERR"):
             self._log_ui("serial", "firmware dice: %s" % line)
+            return
+        if line.startswith("OK"):
+            # acuse de recibo («OK LED», «OK MAP 3 panel»…): confirma que
+            # el teclado recibió el comando, pero el comando ya está en el
+            # registro con «→» y este era MITAD de todas las líneas
             return
         self._log_ui("serial", "« %s" % line)
 
