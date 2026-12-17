@@ -529,6 +529,97 @@ class VSCode(Integration):
         self._open(argv, faltan)
         return True
 
+    def fix_terminals(self):
+        """Deja UNA sola terminal en cada ventana ya abierta.
+
+        Al abrir proyectos, VS Code **restaura** la terminal de la sesión
+        anterior y encima creamos la nuestra: quedaban DOS (la vacía +
+        la de opencode) y la vacía estorbaba al ampliar el panel. Este
+        botón aplica la MISMA macro a las ventanas que ya están abiertas:
+        mata todas las terminales y crea una sola con el comando.
+
+        OJO: mata el **cliente TUI**, no la sesión: opencode corre en el
+        servicio (`127.0.0.1:28894`) y el terminal nuevo se engancha con
+        `opencode --continue`.
+        """
+        if self.busy:
+            self.log("ya hay una operación en curso")
+            return False
+        command = (self.conf.get("command") or "opencode --continue").strip()
+        ventanas = self._windows()
+        if not ventanas:
+            self.log("no hay ninguna ventana de VS Code abierta")
+            return False
+
+        # SOLO las ventanas de los proyectos conocidos: las que el
+        # usuario haya abierto a mano para otra cosa no se tocan
+        objetivos = set()
+        for f in (self._folders_lista_arriba() or []) + (self._folders() or []):
+            b = base_name(f).lower()
+            if b:
+                objetivos.add(b)
+        if not objetivos:
+            self.log("no pude identificar tus proyectos: se tocan todas "
+                     "las ventanas de VS Code")
+        elegidas = []
+        for hwnd, titulo in ventanas:
+            segs = {s.strip().lower() for s in titulo.split(" - ")}
+            if not objetivos or (segs & objetivos):
+                elegidas.append((hwnd, titulo))
+        if not elegidas:
+            self.log("ninguna ventana abierta corresponde a un proyecto")
+            return False
+        if len(elegidas) < len(ventanas):
+            self.log("se tocan %d/%d ventanas (las de tus proyectos)"
+                     % (len(elegidas), len(ventanas)))
+
+        self.busy = True
+        self.status("dejando una terminal en %d ventanas…"
+                    % len(elegidas), "busy")
+        hechas = 0
+        try:
+            for hwnd, titulo in elegidas:
+                if self.stopped():
+                    break
+                nombre = next((s.strip() for s in titulo.split(" - ")
+                               if s.strip() and s.lower()
+                               != "visual studio code"), titulo)
+                if not self._ensure_focus(hwnd, nombre, wait=0.4):
+                    self.log("sin foco en %s: se salta" % nombre)
+                    continue
+                time.sleep(0.3)
+                try:
+                    if not self._palette(hwnd, nombre,
+                                         "Terminal: Kill All Terminals"):
+                        continue
+                    time.sleep(0.8)
+                    self._hotkey(VK_ESCAPE)
+                    time.sleep(0.3)
+                    if not self._palette(hwnd, nombre,
+                                         "Terminal: Create New Terminal"):
+                        continue
+                    time.sleep(1.6)
+                    if command:
+                        if not self._ensure_focus(hwnd, nombre, tries=2,
+                                                  wait=0.25):
+                            self.log("sin foco al escribir el comando en %s"
+                                     % nombre)
+                            continue
+                        self._type(command)
+                        time.sleep(0.3)
+                        self._enter()
+                        time.sleep(0.4)
+                    hechas += 1
+                    self.log("1 terminal en %s" % nombre)
+                except Exception as exc:
+                    self.log("fallo en %s: %r" % (nombre, exc))
+        finally:
+            self.busy = False
+        self.last_result = "%d/%d ventanas con UNA terminal" \
+            % (hechas, len(elegidas))
+        self.status(self.last_result, "ok" if hechas else "warn")
+        return hechas > 0
+
     @staticmethod
     def _work_area(hwnd=None):
         """Área útil (sin barra de tareas) del monitor de esa ventana."""

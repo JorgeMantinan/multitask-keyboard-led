@@ -467,13 +467,23 @@ class KeybowDesk(tk.Tk):
                      "por actividad. Si añades carpetas, se usan solo esas.")
                  ).pack(padx=10, pady=(0, 6), fill="x")
         vr = tk.Frame(v, bg=BG2)
-        vr.pack(fill="x", padx=10, pady=(0, 10))
+        vr.pack(fill="x", padx=10, pady=(0, 4))
         self._btn(vr, "Abrir todo ahora", self._vsc_open).pack(side="left")
         self.var_vsc_cmd = tk.StringVar(
             value=self.conf["vsc"].get("command", "opencode --continue"))
         ttk.Entry(vr, textvariable=self.var_vsc_cmd, width=24).pack(
             side="left", padx=8)
         tk.Label(vr, text="por terminal", bg=BG2, fg=FG_DIM).pack(side="left")
+        # las ventanas YA abiertas no las toca «Abrir todo ahora» (solo
+        # procesa las nuevas): este botón rehace las suyas
+        vr2 = tk.Frame(v, bg=BG2)
+        vr2.pack(fill="x", padx=10, pady=(0, 10))
+        self._btn(vr2, "Una sola terminal",
+                  self._vsc_fix_terminals).pack(side="left")
+        tk.Label(vr2, text="deja UNA terminal en cada ventana abierta "
+                           "(las que VS Code restauró)",
+                 bg=BG2, fg=FG_DIM, font=("Segoe UI", 8)).pack(
+            side="left", padx=8)
 
         # ------------------------- registro ---------------------------
         # Altura arrastrable: se arrastra la barrita para agrandar o
@@ -1449,6 +1459,16 @@ class KeybowDesk(tk.Tk):
             return
         self.conf["vsc"]["command"] = self.var_vsc_cmd.get().strip()
         threading.Thread(target=v.open_all, daemon=True, name="vsc-open").start()
+
+    def _vsc_fix_terminals(self):
+        """«Una sola terminal»: rehace las terminales de las ventanas
+        que ya están abiertas (matando las que VS Code restauró)."""
+        v = self.integrations.get("vsc")
+        if v is None:
+            return
+        self.conf["vsc"]["command"] = self.var_vsc_cmd.get().strip()
+        threading.Thread(target=v.fix_terminals, daemon=True,
+                         name="vsc-terminals").start()
 
     def _vsc_move(self):
         """Tecla «Mover» (arriba-izquierda): ventanas a la OTRA pantalla.
