@@ -189,6 +189,19 @@ EVT DOWN <n>   EVT UP <n>
 **Estados** (ver tabla anterior). Asigna cada slot a un proyecto con el
 desplegable o déjalo en «(automático)».
 
+> **Matar una sesión de verdad**: cerrar la ventana de VS Code (o pulsar
+> «Una sola terminal») solo desengancha el **TUI** — la sesión sigue viva
+> en el servicio. Para borrarla:
+>
+> ```bat
+> opencode session list                 :: ver los IDs
+> opencode session delete <ID>          :: borrar esa sesión (y sus hijas)
+> opencode service stop                 :: parar el servicio entero
+> ```
+>
+> Lo mismo está escrito **en pequeño** dentro de la tarjeta de OpenCode
+> del panel.
+
 ### Gmail — botón amarillo
 
 IMAP con la librería estándar (sondeo cada 60 s).

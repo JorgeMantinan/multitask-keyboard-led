@@ -346,6 +346,18 @@ class KeybowDesk(tk.Tk):
                   lambda: self._oc_discover(True)).pack(
             side="left", padx=8)
 
+        # informativo, en pequeño: cerrar la ventana solo desengancha el
+        # TUI (la sesión sigue viva en el servicio), así que aquí queda
+        # el comando de verdad para matarla
+        tk.Label(oc, bg=BG2, fg=FG_DIM, font=("Segoe UI", 8),
+                 justify="left", anchor="w", text=(
+                     "Matar una sesión:  opencode session delete <ID>   "
+                     "(lista: opencode session list)\n"
+                     "Parar el servicio:  opencode service stop   ·   "
+                     "Cerrar la ventana solo desengancha el TUI, no "
+                     "borra la sesión.")
+                 ).pack(padx=10, pady=(0, 8), fill="x")
+
         g = self._card(right, "Gmail · correo nuevo", "gmail")
         self._enable_var("gmail", g)
         gr = tk.Frame(g, bg=BG2)
