@@ -1,8 +1,12 @@
+[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
 <p align="center">
   <img src="logo.png" alt="multitask keyboard led" width="160">
 </p>
 
 # multitask keyboard led
+
+> 🇬🇧 [English](README.en.md) · 🇪🇸 Español
 
 **Macropad 4×4 con un LED por tecla + panel de escritorio** para el
 **Pimoroni Keybow 2040 «Venus Dust»** (RP2040, switches MX, USB-C,
@@ -43,7 +47,8 @@ monitores.
 
 - **Windows 10/11** con **Python 3.14** en el PATH.
 - El Keybow conectado por USB-C (aparece como la unidad `CIRCUITPY`).
-- El firmware `code.py` copiado en el teclado (ya incluido en el repo).
+- El firmware `code.py` copiado en el teclado (**no incluido en el repo**: hay
+  que copiarlo/obtenerlo aparte; aún no está en el repositorio).
 - `gh` (CLI de GitHub) solo si quieres la integración de PRs.
 - `opencode` solo si quieres los LED de proyectos.
 
