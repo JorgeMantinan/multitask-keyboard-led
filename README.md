@@ -324,12 +324,30 @@ Se escriben en `%APPDATA%\Code\User\settings.json` (hay copia en
 | `terminal.integrated.enablePersistentSessions` | `false` | VS Code **restauraba** la terminal de la sesión anterior en cada ventana: quedaban dos (la PowerShell vacía + la de `opencode`). Sin persistencia, cada ventana empieza con cero y la app crea **una**. |
 | `workbench.secondarySideBar.defaultVisibility` | `maximized` | la **Maximize Secondary Side Bar** activada desde que se abre la ventana. |
 
+Y un fichero propio, `%APPDATA%\Code\User\keybindings.json`, con **tres
+atajos** que usa la app en vez de pasar por la paleta de comandos:
+
+| Atajo | Comando | Para qué |
+|---|---|---|
+| `Ctrl+Alt+K` | `workbench.action.terminal.killAll` | cerrar las terminales restauradas |
+| `Ctrl+Alt+T` | `workbench.action.terminal.new` | crear la terminal nueva |
+| `Ctrl+Alt+M` | `workbench.action.maximizeAuxiliaryBar` | maximizar la barra secundaria |
+
+> Por paleta costaba **3,9 s por ventana** (con 7 ventanas, 27 s) y
+> había que **teclear la consulta**: si el foco estaba en otra parte, la
+> consulta se escribía como texto plano en la consola de opencode o en
+> Chrome. Además, si el comando exacto estaba deshabilitado, la paleta
+> podía casar con «Toggle…» y **desmaximizar** una ventana ya
+> maximizada. Con el atajo va al comando exacto, no se teclea nada
+> (**0,78 s por ventana**) y, si ya está maximizada, no hace nada.
+>
+> Si borras `keybindings.json`, la app lo detecta, avisa en el registro
+> y vuelve a usar la paleta (más lenta pero funcional).
+
 La barra se vuelve a pedir también **después de mover** las ventanas
 (con la tecla *Mover*): al mover, `ShowWindow` + `SetWindowPos` rehacen
 el layout y VS Code se olvida del maximize (lo guarda en
-`workbench.auxiliaryBar.wasLastMaximized`). Se ejecuta
-`View: Maximize Secondary Side Bar` en cada ventana al abrirla, al
-moverla y con «Una sola terminal».
+`workbench.auxiliaryBar.wasLastMaximized`).
 
 **`opencode --continue`** = «la última sesión»: hace lo mismo que
 `/sessions` + elegir la primera, pero sin navegación frágil. Puedes

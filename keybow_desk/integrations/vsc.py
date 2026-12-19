@@ -31,6 +31,40 @@ VK_SHIFT = 0x10
 VK_RETURN = 0x0D
 VK_KEY_P = 0x50
 VK_ESCAPE = 0x1B
+VK_ALT = 0x12
+VK_KEY_K = 0x4B
+VK_KEY_T = 0x54
+VK_KEY_M = 0x4D
+
+# Atajos propios, definidos en %APPDATA%\Code\User\keybindings.json.
+# Se usan en vez de la paleta de comandos: la paleta costaba ~4 s por
+# ventana y había que teclear la consulta (que, si el foco estaba en
+# otra parte, se escribía como texto plano donde no tocaba). Además, con
+# la paleta la consulta podía casar con «Toggle…» y DESMAXIMIZAR una
+# ventana que ya estaba maximizada; el atajo va al comando exacto.
+ATAJO_KILL = (VK_CONTROL, VK_ALT, VK_KEY_K)      # Kill All Terminals
+ATAJO_NEW = (VK_CONTROL, VK_ALT, VK_KEY_T)       # Create New Terminal
+ATAJO_MAX = (VK_CONTROL, VK_ALT, VK_KEY_M)       # Maximize Secondary Side Bar
+
+KEYBINDINGS = os.path.join(os.environ.get("APPDATA", ""),
+                           "Code", "User", "keybindings.json")
+COMANDOS_ATAJO = ("workbench.action.terminal.killAll",
+                  "workbench.action.terminal.new",
+                  "workbench.action.maximizeAuxiliaryBar")
+
+
+def _hay_atajos():
+    """¿Está `keybindings.json` con los tres atajos de la app?
+
+    Si se borra o se edita, la app no puede pulsar atajos que nadie
+    escucha: se cae a la paleta de comandos (más lenta) y se avisa.
+    """
+    try:
+        with open(KEYBINDINGS, encoding="utf-8", errors="replace") as fh:
+            txt = fh.read()
+        return all(c in txt for c in COMANDOS_ATAJO)
+    except Exception:
+        return False
 KEYEVENTF_KEYUP = 0x0002
 
 
@@ -331,7 +365,13 @@ class VSCode(Integration):
 
     @staticmethod
     def _windows():
-        """[(hwnd, titulo)] de las ventanas de VS Code."""
+        """[(hwnd, titulo)] de las ventanas de VS Code visibles.
+
+        OJO: la clase `Chrome_WidgetWin_1` es la de TODO lo que usa
+        Chromium — Chrome, Discord… —, no solo de VS Code. Sin filtrar
+        por el título, «Una sola terminal» podía intentar arreglar una
+        pestaña del navegador que llevara el nombre de una carpeta.
+        """
         out = []
 
         def cb(hwnd, _lp):
@@ -342,7 +382,8 @@ class VSCode(Integration):
                 cls_buf = ctypes.create_unicode_buffer(256)
                 user32.GetClassNameW(hwnd, cls_buf, 256)
                 if cls_buf.value == "Chrome_WidgetWin_1" and buf.value:
-                    out.append((hwnd, buf.value))
+                    if "visual studio code" in buf.value.lower():
+                        out.append((hwnd, buf.value))
             return True
 
         user32.EnumWindows(_WNDENUM(cb), 0)
@@ -589,14 +630,16 @@ class VSCode(Integration):
                     continue
                 time.sleep(0.3)
                 try:
-                    if not self._palette(hwnd, nombre,
-                                         "Terminal: Kill All Terminals"):
+                    if not self._atajo(hwnd, nombre, ATAJO_KILL,
+                                       "Terminal: Kill All Terminals",
+                                       "cerrar las terminales",
+                                       espera=0.4):
                         continue
-                    time.sleep(0.8)
-                    self._hotkey(VK_ESCAPE)
                     time.sleep(0.3)
-                    if not self._palette(hwnd, nombre,
-                                         "Terminal: Create New Terminal"):
+                    if not self._atajo(hwnd, nombre, ATAJO_NEW,
+                                       "Terminal: Create New Terminal",
+                                       "terminal nueva", espera=0.3,
+                                       limpiar=False):
                         continue
                     time.sleep(1.6)
                     if command:
@@ -604,6 +647,13 @@ class VSCode(Integration):
                                                   wait=0.25):
                             self.log("sin foco al escribir el comando en %s"
                                      % nombre)
+                            continue
+                        # el foco debe estar en la terminal NUEVA: si el
+                        # usuario ha cambiado de ventana, el comando se
+                        # escribiría en la consola de opencode
+                        if not self._focused(hwnd):
+                            self.log("cancelado en %s: el foco se fue "
+                                     "antes del comando" % nombre)
                             continue
                         self._type(command)
                         time.sleep(0.3)
@@ -824,8 +874,11 @@ class VSCode(Integration):
                 rx, ry, rw, rh = plan["rects"][i]
                 try:
                     # una ventana maximizada no se mueve con SetWindowPos:
-                    # hay que restaurarla antes
-                    user32.ShowWindow(hwnd, SW_SHOWNORMAL)
+                    # hay que restaurarla ANTES (solo si lo está: un
+                    # ShowWindow desnecesario rehace el layout de VS Code
+                    # y es lento)
+                    if user32.IsZoomed(hwnd):
+                        user32.ShowWindow(hwnd, SW_SHOWNORMAL)
                     user32.SetWindowPos(hwnd, HWND_TOP, rx, ry, rw, rh,
                                         SWP_SHOWWINDOW)
                     colocadas += 1
@@ -866,46 +919,109 @@ class VSCode(Integration):
     def _maximizar_sidebar(self, hwnd, nombre, espera=0.35):
         """Deja la barra lateral secundaria MAXIMIZADA.
 
-        Ejecuta `View: Maximize Secondary Side Bar` en la ventana. Se
-        re-aplica DESPUÉS de abrir y DESPUÉS de MOVER: al mover,
-        `ShowWindow(SW_SHOWNORMAL)` + `SetWindowPos` rehacen el layout y
+        Se re-aplica DESPUÉS de abrir y DESPUÉS de MOVER: al mover,
+        `ShowWindow`/`SetWindowPos` rehacen el layout de la ventana y
         VS Code se olvida del maximize (lo guarda en
         `workbench.auxiliaryBar.wasLastMaximized`).
 
-        Si ya estaba maximizada el mando está deshabilitado, la paleta
-        no hace nada y se queda abierta: Escape la cierra.
+        Va por el atajo `Ctrl+Alt+M` (keybindings.json): por paleta
+        costaba **3,9 s por ventana** —con 7 ventanas, 27 s— y había que
+        teclear la consulta.
         """
         try:
-            if not self._palette(hwnd, nombre,
-                                 "View: Maximize Secondary Side Bar",
-                                 espera=espera):
-                return False
-            time.sleep(0.5)
-            self._hotkey(VK_ESCAPE)
-            time.sleep(0.2)
-            return True
+            return self._atajo(hwnd, nombre, ATAJO_MAX,
+                               "View: Maximize Secondary Side Bar",
+                               "el maximize", espera=espera, limpiar=True)
         except Exception as exc:
             self.log("no se pudo maximizar la barra de %s: %r"
                      % (nombre, exc))
             return False
 
-    def _palette(self, hwnd, name, query, espera=0.4):
-        """Paleta de comandos (Ctrl+Shift+P) → `query` → Intro.
+    def _atajo(self, hwnd, name, teclas, consulta, etiqueta,
+               espera=0.4, limpiar=True):
+        """Ejecuta un atajo de `keybindings.json` en la ventana de destino.
 
-        Devuelve False si se perdió el foco: en ese caso NO se teclea nada
-        (la consulta se escribiría en otra aplicación o en el editor).
-        Después se manda Escape por si la consulta no existía y la paleta
-        se quedó abierta: si no, la siguiente pulsación de Ctrl+Shift+P la
-        cerraría y «Terminal: Create New Terminal» se escribiría en el
-        fichero.
+        Es el camino RÁPIDO (~0,4 s) y el más SEGURO: no se teclea
+        ninguna consulta, así que no hay nada que pueda acabar escrito en
+        la consola de opencode o en Chrome.
+
+        Si `keybindings.json` no está (fichero borrado o sin nuestros
+        comandos), se CAE A LA PALETA con `consulta`: más lenta pero
+        funcional. En ese caso se avisa en el registro.
         """
+        if not _hay_atajos():
+            if not getattr(self, "_sin_atajos_avisado", False):
+                self._sin_atajos_avisado = True
+                self.log("no encuentro %s: vuelvo a usar la paleta "
+                         "(más lenta)" % os.path.basename(KEYBINDINGS))
+            return self._palette(hwnd, name, consulta, espera=espera,
+                                 limpiar=limpiar)
+        enfocada_antes = self._focused(hwnd)
+        if not self._ensure_focus(hwnd, name, tries=3, wait=0.3):
+            return False
+        if not enfocada_antes:
+            # VS Code acaba de recibir el foco: si se le pulsa el atajo
+            # enseguida lo ignora (en las pruebas se perdía la 1ª
+            # pulsación). Se le da un momento para activarse.
+            time.sleep(0.3)
+        self._hotkey(*teclas)
+        time.sleep(espera)
+        if not self._focused(hwnd):
+            self.log("cancelado en %s: el foco se fue al pulsar %s"
+                     % (name, etiqueta))
+            return False
+        return True
+
+    def _palette(self, hwnd, name, query, espera=0.4, limpiar=True):
+        """Paleta de comandos (Ctrl+Shift+P) → `query` → Intro, con el
+        foco garantizado en CADA paso.
+
+        El orden de antes estaba al revés: se pulsaba Ctrl+Shift+P y
+        DESPUÉS se enfocaba la ventana. Si en ese momento el foco estaba
+        en otra parte —la consola donde corre opencode, Chrome—, la paleta
+        se abría ALLÍ y la consulta se tecleaba como **texto plano** en la
+        ventana de destino: de ahí salía «View: Maximize Secondary Side
+        Bar» escrito dentro de la consola.
+
+        Ahora:
+          1. el foco va PRIMERO a la ventana de destino;
+          2. Ctrl+Shift+P → la paleta se abre en ESA ventana;
+          3. se comprueba el foco OTRA VEZ: si se fue, NO se teclea nada
+             y se cancela (no se vuelve a robar el foco);
+          4. se teclea y, antes del Intro, se comprueba otra vez: si se
+             fue, se cancela sin pulsar Intro.
+
+        `limpiar` cierra la paleta con Escape después del Intro (por si
+        la consulta no existía y se quedó abierta). Solo se usa en el
+        camino de reserva: tras crear una terminal, el Escape iría al
+        shell.
+
+        Devuelve False cuando se cancela: el llamante no debe seguir
+        escribiendo en esa ventana.
+        """
+        if not self._ensure_focus(hwnd, name, tries=3, wait=0.3):
+            return False
         self._hotkey(VK_CONTROL, VK_SHIFT, VK_KEY_P)
-        time.sleep(0.5)
-        if not self._ensure_focus(hwnd, name, tries=2, wait=0.25):
+        time.sleep(0.6)                      # a que VS Code abra la paleta
+        if not self._focused(hwnd):
+            self.log("cancelado en %s: el foco se fue al abrir la paleta"
+                     % name)
             return False
         self._type(query)
         time.sleep(espera)
+        if not self._focused(hwnd):
+            # NO se pulsa Intro: iría a la ventana donde esté ahora el
+            # foco. La paleta queda abierta en nuestra ventana y la
+            # cierra el próximo clic o la próxima pulsación
+            self.log("cancelado en %s: el foco se fue antes del Intro"
+                     % name)
+            return False
         self._enter()
+        if limpiar:
+            time.sleep(0.5)
+            if self._focused(hwnd):
+                self._hotkey(VK_ESCAPE)
+                time.sleep(0.15)
         return True
 
     @staticmethod
@@ -985,29 +1101,32 @@ class VSCode(Integration):
             #    (la vacía de antes + la nueva) y la vacía estorbaba al
             #    ampliar el panel de terminales
             try:
-                if not self._palette(hwnd, name,
-                                     "Terminal: Kill All Terminals"):
+                if not self._atajo(hwnd, name, ATAJO_KILL,
+                                   "Terminal: Kill All Terminals",
+                                   "cerrar las terminales", espera=0.4):
                     continue
-                time.sleep(0.8)
-                # si la consulta no existía —o el mando está deshabilitado
-                # porque no hay terminales— la paleta se queda abierta:
-                # Escape la cierra para que Ctrl+Shift+P no la alterne y
-                # la siguiente consulta se escriba en el editor
-                self._hotkey(VK_ESCAPE)
                 time.sleep(0.3)
             except Exception as exc:
                 self.log("PASO 1: fallo cerrando terminales en %s: %r"
                          % (name, exc))
             # 2) terminal NUEVA + comando (una sola por ventana)
             try:
-                if not self._palette(hwnd, name,
-                                     "Terminal: Create New Terminal"):
+                if not self._atajo(hwnd, name, ATAJO_NEW,
+                                   "Terminal: Create New Terminal",
+                                   "terminal nueva", espera=0.3,
+                                   limpiar=False):
                     continue
                 time.sleep(1.6)                # creación del terminal
                 if command:
                     if not self._ensure_focus(hwnd, name, tries=2, wait=0.25):
                         self.log("PASO 2: sin foco al escribir el comando "
                                  "en %s" % name)
+                        continue
+                    # el foco debe seguir en ESTA ventana: si se fue, el
+                    # comando se escribiría en la consola de opencode
+                    if not self._focused(hwnd):
+                        self.log("PASO 2: cancelado en %s, el foco se fue "
+                                 "antes del comando" % name)
                         continue
                     self._type(command)
                     time.sleep(0.3)
