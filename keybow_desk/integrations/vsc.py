@@ -611,6 +611,7 @@ class VSCode(Integration):
                         time.sleep(0.4)
                     hechas += 1
                     self.log("1 terminal en %s" % nombre)
+                    self._maximizar_sidebar(hwnd, nombre)
                 except Exception as exc:
                     self.log("fallo en %s: %r" % (nombre, exc))
         finally:
@@ -817,7 +818,7 @@ class VSCode(Integration):
         self.busy = True
         try:
             colocadas = 0
-            for i, (hwnd, _nombre) in enumerate(plan["wins"]):
+            for i, (hwnd, nombre) in enumerate(plan["wins"]):
                 if self.stopped():
                     break
                 rx, ry, rw, rh = plan["rects"][i]
@@ -828,6 +829,9 @@ class VSCode(Integration):
                     user32.SetWindowPos(hwnd, HWND_TOP, rx, ry, rw, rh,
                                         SWP_SHOWWINDOW)
                     colocadas += 1
+                    # mover rehace el layout y VS Code se olvida de tener
+                    # la barra secundaria maximizada: se vuelve a pedir
+                    self._maximizar_sidebar(hwnd, nombre)
                 except Exception as exc:
                     self.log("no se pudo mover una ventana: %r" % exc)
             _x, _y, w, h = plan["area"]
@@ -858,6 +862,32 @@ class VSCode(Integration):
             time.sleep(0.3)
         self.log("PASO 1: no se pudo mantener el foco en %s" % name)
         return False
+
+    def _maximizar_sidebar(self, hwnd, nombre, espera=0.35):
+        """Deja la barra lateral secundaria MAXIMIZADA.
+
+        Ejecuta `View: Maximize Secondary Side Bar` en la ventana. Se
+        re-aplica DESPUÉS de abrir y DESPUÉS de MOVER: al mover,
+        `ShowWindow(SW_SHOWNORMAL)` + `SetWindowPos` rehacen el layout y
+        VS Code se olvida del maximize (lo guarda en
+        `workbench.auxiliaryBar.wasLastMaximized`).
+
+        Si ya estaba maximizada el mando está deshabilitado, la paleta
+        no hace nada y se queda abierta: Escape la cierra.
+        """
+        try:
+            if not self._palette(hwnd, nombre,
+                                 "View: Maximize Secondary Side Bar",
+                                 espera=espera):
+                return False
+            time.sleep(0.5)
+            self._hotkey(VK_ESCAPE)
+            time.sleep(0.2)
+            return True
+        except Exception as exc:
+            self.log("no se pudo maximizar la barra de %s: %r"
+                     % (nombre, exc))
+            return False
 
     def _palette(self, hwnd, name, query, espera=0.4):
         """Paleta de comandos (Ctrl+Shift+P) → `query` → Intro.
@@ -989,6 +1019,8 @@ class VSCode(Integration):
                 continue
             done += 1
             self.log("PASO 2: terminal + «%s» en %s" % (command, name))
+            # la barra secundaria, maximizada también en esta ventana
+            self._maximizar_sidebar(hwnd, name)
         self.last_result = "%d/%d ventanas con terminal" % (done, len(found))
         self.status(self.last_result, "ok" if done else "warn")
         if done == 0 and found:

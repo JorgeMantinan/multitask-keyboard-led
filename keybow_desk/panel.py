@@ -34,6 +34,7 @@ KEY_SHORT = {
     "project5": "P5", "project6": "P6", "project7": "P7", "project8": "P8",
     "gmail": "Gmail", "teams": "Teams", "spotify": "Spotify",
     "lg": "LG", "pr": "PR", "vsc": "VS Code", "vscmove": "Mover",
+    "off": "Apagar",
 }
 
 
@@ -994,6 +995,8 @@ class KeybowDesk(tk.Tk):
             self._vsc_open()
         elif owner == "vscmove":
             self._vsc_move()
+        elif owner == "off":
+            self._toggle_teclado()
         elif owner.startswith("project") and integ:
             try:
                 idx = int(owner[len("project"):]) - 1
@@ -1263,7 +1266,12 @@ class KeybowDesk(tk.Tk):
         if desajustes == 0:
             self._log("led", "panel y teclado coinciden")
 
-    def _initial_push(self):
+    def _initial_push(self, verbose=True):
+        """Vuelco al teclado: brillo, mapa de teclas y color de cada una.
+
+        `verbose=False` lo usa la tecla «Apagar» para reencender sin
+        llenar el registro con el mapa completo.
+        """
         try:
             try:
                 self.link.brightness(self.conf.get("brightness", 100))
@@ -1297,21 +1305,22 @@ class KeybowDesk(tk.Tk):
         # ha cambiado: reescribirlo sin cambios recargaba el firmware
         # (BOOT) en bucle y el teclado parpadeaba sin parar
         res = self._write_remote_keymap()
-        if res == "escrito":
-            self._log("config", "keymap.json escrito en la unidad "
-                                "(el teclado se recarga)")
-        elif res == "igual":
-            self._log("config", "keymap.json sin cambios (no se toca)")
-        # vuelco el mapa real que maneja ESTA instancia: así se ve si el
-        # config en memoria difiere del fichero
-        self._log("config", "mapa de teclas en memoria:")
-        for n in range(cfg.KEY_COUNT):
-            e = self.conf["keys"].get(str(n), {})
-            if e.get("owner") or e.get("action") not in (None, "none"):
-                self._log("config", "   %2d -> %-10s %-9s %s"
-                          % (n, e.get("owner") or "(libre)",
-                             e.get("color"),
-                             e.get("action")))
+        if verbose:
+            if res == "escrito":
+                self._log("config", "keymap.json escrito en la unidad "
+                                    "(el teclado se recarga)")
+            elif res == "igual":
+                self._log("config", "keymap.json sin cambios (no se toca)")
+            # vuelco el mapa real que maneja ESTA instancia: así se ve si el
+            # config en memoria difiere del fichero
+            self._log("config", "mapa de teclas en memoria:")
+            for n in range(cfg.KEY_COUNT):
+                e = self.conf["keys"].get(str(n), {})
+                if e.get("owner") or e.get("action") not in (None, "none"):
+                    self._log("config", "   %2d -> %-10s %-9s %s"
+                              % (n, e.get("owner") or "(libre)",
+                                 e.get("color"),
+                                 e.get("action")))
         for name in ("opencode", "gmail", "teams", "spotify", "lg",
                      "pr", "vsc"):
             integ = self.integrations.get(name)
@@ -1322,16 +1331,20 @@ class KeybowDesk(tk.Tk):
             else:
                 self.post_ui(("status", name, "desactivada", "off"))
 
-    def _after_reboot(self):
-        """Tras un reinicio del teclado: vuelco y repintado del estado.
+    def _repintar(self, verbose=True):
+        """Vuelco al teclado + repintado del estado ACTUAL.
 
         `_initial_push` solo deja los colores de REPOSO: los indicadores
         salen apagados, así que cualquier parpadeo de «TERMINADO» en
         marcha moría con cada BOOT (P4 dejó de parpadear justo cuando el
         teclado se reinició). Después del push se le pide a cada
         integración que repinte LO QUE HAYA AHORA MISMO.
+
+        Lo usa el arranque tras un BOOT (`_after_reboot`) y la tecla
+        roja al reencender el teclado (`verbose=False`: sin volcar el
+        mapa completo en el registro).
         """
-        self._initial_push()
+        self._initial_push(verbose=verbose)
         for integ in self.integrations.values():
             fn = getattr(integ, "refresh", None)
             if fn is None:
@@ -1348,7 +1361,12 @@ class KeybowDesk(tk.Tk):
             except Exception as exc:
                 self._log("ui", "repintado de %s: %r"
                           % (getattr(integ, "name", "?"), exc))
-        self._log("led", "estado repintado tras el reinicio del teclado")
+        if verbose:
+            self._log("led", "estado repintado tras el reinicio del teclado")
+
+    def _after_reboot(self):
+        """Tras un reinicio del teclado: vuelco y repintado del estado."""
+        self._repintar(verbose=True)
 
     def _brightness_changed(self):
         self.conf["brightness"] = int(self.var_bright.get())
@@ -1464,6 +1482,22 @@ class KeybowDesk(tk.Tk):
             self.link.set_led(n, rgb)
         self.link.brightness(int(self.var_bright.get()))
         self._log("led", "todos los LED encendidos con su color")
+
+    def _toggle_teclado(self):
+        """Tecla ROJA de la esquina superior derecha: apaga TODO el
+        teclado o lo reenciende.
+
+        Al apagar, el teclado queda a oscuras para dejar de trabajar. Al
+        volver a pulsar se repinta el estado REAL: los indicadores sin
+        aviso se quedan apagados y los «TERMINADO» vuelven a parpadear
+        (no los colores de reposo, que encenderían todo sin motivo).
+        """
+        if any(self.key_colors.get(n) != (0, 0, 0)
+               for n in range(cfg.KEY_COUNT)):
+            self._all_off()
+        else:
+            self._repintar(verbose=False)
+            self._log("led", "teclado reencendido con el estado real")
 
     def _vsc_open(self):
         v = self.integrations.get("vsc")
@@ -2131,6 +2165,14 @@ class KeybowDesk(tk.Tk):
                 integ.shutdown()
             except Exception:
                 pass
+        # al cerrar, el teclado se queda A OSCURAS (no a media luz de la
+        # última hora): se reenciende solo al volver a abrir la app, que
+        # vuelca el estado con _initial_push
+        try:
+            self.link.all_off()
+            time.sleep(0.4)              # a que el hilo serie lo envíe
+        except Exception:
+            pass
         try:
             self.link.stop()
         except Exception:

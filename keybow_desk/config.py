@@ -45,6 +45,7 @@ LG_COLOR = "#FF7A00"           # naranja
 PR_COLOR = "#FF3DC8"          # magenta: PR pendiente de revision
 VSC_COLOR = "#B14BFF"         # violeta: abrir todo en VS Code
 VSCMOVE_COLOR = "#00FFFF"     # cian: mover ventanas a la otra pantalla
+OFF_COLOR = "#FF3B30"         # rojo: tecla de arriba-derecha, apaga todo
 
 OWNERS = {
     None: "",
@@ -63,6 +64,7 @@ OWNERS = {
     "pr": "PR pendiente",
     "vsc": "Abrir en VS Code",
     "vscmove": "Mover ventanas",
+    "off": "Apagar todo",
 }
 
 ACTIONS = {
@@ -74,17 +76,17 @@ ACTIONS = {
 }
 
 # Teclas de ACCIÓN (no indicadores): siempre encendidas para localizarlas
-ACTION_OWNERS = {"lg", "vsc", "vscmove"}
+ACTION_OWNERS = {"lg", "vsc", "vscmove", "off"}
 
 # Disposición v2: LOS 8 PROYECTOS EN LAS DOS FILAS DE ABAJO, con P1-P4 en
 # la última fila (los 4 últimos botones del teclado).
 #
-#   fila 1 (cable USB)   3   7  11  15   mover · VS Code · LG · libre
+#   fila 1 (cable USB)   3   7  11  15   mover · VS Code · LG · apagar
 #   fila 2               2   6  10  14   Gmail · Teams · Spotify · PR
 #   fila 3               1   5   9  13   P5 · P6 · P7 · P8
 #   fila 4 (abajo)       0   4   8  12   P1 · P2 · P3 · P4
 LAYOUT = {
-    3: "vscmove", 7: "vsc", 11: "lg",
+    3: "vscmove", 7: "vsc", 11: "lg", 15: "off",
     2: "gmail", 6: "teams", 10: "spotify", 14: "pr",
     1: "project5", 5: "project6", 9: "project7", 13: "project8",
     0: "project1", 4: "project2", 8: "project3", 12: "project4",
@@ -109,7 +111,7 @@ OWNER_COLOR = {
     "project7": PROJECT_COLOR, "project8": PROJECT_COLOR,
     "gmail": GMAIL_COLOR, "teams": TEAMS_COLOR, "spotify": SPOTIFY_COLOR,
     "lg": LG_COLOR, "pr": PR_COLOR, "vsc": VSC_COLOR,
-    "vscmove": VSCMOVE_COLOR,
+    "vscmove": VSCMOVE_COLOR, "off": OFF_COLOR,
 }
 
 
@@ -123,7 +125,7 @@ def default_colors():
     out.update({"gmail": GMAIL_COLOR, "teams": TEAMS_COLOR,
                 "spotify": SPOTIFY_COLOR, "lg": LG_COLOR,
                 "pr": PR_COLOR, "vsc": VSC_COLOR,
-                "vscmove": VSCMOVE_COLOR})
+                "vscmove": VSCMOVE_COLOR, "off": OFF_COLOR})
     return out
 
 

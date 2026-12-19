@@ -81,7 +81,7 @@ puerto COM) y arranca con el último código.
 Disposición **v2** (empezando de cero, la primera fila es la del cable USB):
 
 ```
-  3        7       11      15      Mover · VS Code · LG · libre     cian/violeta/naranja
+  3        7       11      15      Mover · VS Code · LG · apagar   cian/violeta/naranja/rojo
   2        6       10      14      Gmail · Teams · Spotify · PR     amarillo/azul/verde/magenta
   1        5        9      13      P5 · P6 · P7 · P8                BLANCO
   0        4        8      12      P1 · P2 · P3 · P4                BLANCO
@@ -98,7 +98,12 @@ Disposición **v2** (empezando de cero, la primera fila es la del cable USB):
 | 14 | PR de GitHub | `#FF3DC8` magenta | reconoce el aviso |
 | 1, 5, 9, 13 | Proyectos 5-8 | `#FFFFFF` blanco (máx. luz) | trae al frente ese proyecto y limpia «TERMINADO» |
 | 0, 4, 8, 12 | Proyectos 1-4 | `#FFFFFF` blanco (máx. luz) | ídem |
-| 15 | libre | apagado | — |
+| 15 | **Apagar todo** | `#FF3B30` rojo | **apaga TODO el teclado** (para dejar de trabajar); si ya está apagado, lo reenciende con el estado real |
+
+> **Al cerrar la app el teclado se queda a oscuras** (se manda
+> `LED ALL OFF` antes de salir) y **al volver a abrirla se repinta solo**
+> con el estado real: los indicadores sin aviso, apagados; los
+> «TERMINADO», parpadeando.
 
 Cada tecla es **editable** (clic en el dibujo del teclado): acción, valor,
 propietario y color de reposo. **Guardar** escribe la configuración **y**
@@ -308,6 +313,23 @@ idioma de VS Code.
 > incluidos los parpadeos de «TERMINADO». Se omite con aviso en el
 > registro: *«D:\ es la unidad del teclado (CIRCUITPY): no se abre VS
 > Code ahí»*.
+
+### Dos ajustes de VS Code que usa esta app
+
+Se escriben en `%APPDATA%\Code\User\settings.json` (hay copia en
+`settings.json.bak`):
+
+| Ajuste | Valor | Por qué |
+|---|---|---|
+| `terminal.integrated.enablePersistentSessions` | `false` | VS Code **restauraba** la terminal de la sesión anterior en cada ventana: quedaban dos (la PowerShell vacía + la de `opencode`). Sin persistencia, cada ventana empieza con cero y la app crea **una**. |
+| `workbench.secondarySideBar.defaultVisibility` | `maximized` | la **Maximize Secondary Side Bar** activada desde que se abre la ventana. |
+
+La barra se vuelve a pedir también **después de mover** las ventanas
+(con la tecla *Mover*): al mover, `ShowWindow` + `SetWindowPos` rehacen
+el layout y VS Code se olvida del maximize (lo guarda en
+`workbench.auxiliaryBar.wasLastMaximized`). Se ejecuta
+`View: Maximize Secondary Side Bar` en cada ventana al abrirla, al
+moverla y con «Una sola terminal».
 
 **`opencode --continue`** = «la última sesión»: hace lo mismo que
 `/sessions` + elegir la primera, pero sin navegación frágil. Puedes
