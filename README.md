@@ -329,9 +329,22 @@ atajos** que usa la app en vez de pasar por la paleta de comandos:
 
 | Atajo | Comando | Para qué |
 |---|---|---|
-| `Ctrl+Alt+K` | `workbench.action.terminal.killAll` | cerrar las terminales restauradas |
-| `Ctrl+Alt+T` | `workbench.action.terminal.new` | crear la terminal nueva |
-| `Ctrl+Alt+M` | `workbench.action.maximizeAuxiliaryBar` | maximizar la barra secundaria |
+| `Ctrl+Shift+I` | `workbench.action.terminal.killAll` | cerrar las terminales restauradas |
+| `Ctrl+Shift+U` | `workbench.action.terminal.new` | crear la terminal nueva |
+| `Ctrl+Shift+Y` | `workbench.action.maximizeAuxiliaryBar` | maximizar la barra secundaria |
+
+> ⚠️ **Nunca `Ctrl+Alt+…`**: en este teclado **Ctrl+Alt es AltGr**, así
+> que `Ctrl+Alt+T` llegaba a VS Code como el carácter **«þ»** *sin*
+> modificadores y el atajo no casaba — de ahí que en la consola
+> apareciera **`þopencode`**. Lo decía el propio log de VS Code:
+> `Received keydown … code: KeyT, key: þ`.
+>
+> También hace falta el **scancode** de cada tecla: sin él `event.code`
+> llega vacío y VS Code resolvía los atajos a medias. Arreglado en
+> `_key`, que ahora usa `MapVirtualKeyW(vk, 0)`.
+>
+> Verificado con `Developer: Toggle Keyboard Shortcuts Troubleshooting`:
+> `modifiers: [ctrl,shift], code: KeyU → matched workbench.action.terminal.new, source: user`.
 
 > Por paleta costaba **3,9 s por ventana** (con 7 ventanas, 27 s) y
 > había que **teclear la consulta**: si el foco estaba en otra parte, la

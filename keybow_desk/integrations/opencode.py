@@ -454,9 +454,17 @@ class OpenCode(Integration):
         Code). El orden es el de los slots, para que P1 abra primero.
         """
         out, vistos = [], set()
+        abiertos = getattr(self, "_by_project", {}) or {}
         for i in range(SLOTS):
             pid = self.slot_project[i]
             if not pid:
+                continue
+            # Solo los que están VIVOS (tienen sesión o ventana): un slot
+            # FIJADO a mano de un proyecto cerrado no debe reabrirse solo
+            # al pulsar «Recargar proyectos» — eso es lo que pasaba con
+            # MantiGestor: seguía en la lista y cada recarga abría su
+            # VS Code e intentaba arrancarlo.
+            if pid not in abiertos:
                 continue
             path = (self._pid_dir.get(pid) or str(pid)).replace("/", "\\")
             path = path.rstrip("\\")

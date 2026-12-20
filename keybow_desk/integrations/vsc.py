@@ -31,20 +31,23 @@ VK_SHIFT = 0x10
 VK_RETURN = 0x0D
 VK_KEY_P = 0x50
 VK_ESCAPE = 0x1B
-VK_ALT = 0x12
-VK_KEY_K = 0x4B
-VK_KEY_T = 0x54
-VK_KEY_M = 0x4D
+VK_KEY_I = 0x49
+VK_KEY_U = 0x55
+VK_KEY_Y = 0x59
 
 # Atajos propios, definidos en %APPDATA%\Code\User\keybindings.json.
-# Se usan en vez de la paleta de comandos: la paleta costaba ~4 s por
-# ventana y había que teclear la consulta (que, si el foco estaba en
-# otra parte, se escribía como texto plano donde no tocaba). Además, con
-# la paleta la consulta podía casar con «Toggle…» y DESMAXIMIZAR una
-# ventana que ya estaba maximizada; el atajo va al comando exacto.
-ATAJO_KILL = (VK_CONTROL, VK_ALT, VK_KEY_K)      # Kill All Terminals
-ATAJO_NEW = (VK_CONTROL, VK_ALT, VK_KEY_T)       # Create New Terminal
-ATAJO_MAX = (VK_CONTROL, VK_ALT, VK_KEY_M)       # Maximize Secondary Side Bar
+#
+# OJO con Ctrl+Alt+*: en el teclado del usuario Ctrl+Alt = AltGr, así que
+# `Ctrl+Alt+T` llegaba a VS Code como el CARÁCTER «þ» SIN modificadores
+# (el log decía `code: KeyT, key: þ`) y el atajo nunca casaba: por eso
+# se escribía «þopencode» en la consola. Con Ctrl+Shift+* llega limpio
+# (verificado: `modifiers: [ctrl,shift], source: user`).
+#
+# El scancode también hace falta: sin él `event.code` viene vacío y VS
+# Code resolvía a medias (ver _key).
+ATAJO_KILL = (VK_CONTROL, VK_SHIFT, VK_KEY_I)   # Kill All Terminals
+ATAJO_NEW = (VK_CONTROL, VK_SHIFT, VK_KEY_U)    # Create New Terminal
+ATAJO_MAX = (VK_CONTROL, VK_SHIFT, VK_KEY_Y)    # Maximize Secondary Side Bar
 
 KEYBINDINGS = os.path.join(os.environ.get("APPDATA", ""),
                            "Code", "User", "keybindings.json")
@@ -321,7 +324,22 @@ class VSCode(Integration):
     # ------------------------------------------------------------ utilidades
     @staticmethod
     def _key(vk, down=True):
-        user32.keybd_event(vk, 0, 0 if down else KEYEVENTF_KEYUP, 0)
+        """Pulsa una tecla con SU SCANCOD.
+
+        Con `bScan = 0` Chromium recibe el evento sin código físico
+        (`event.code` vacío) y eso lo traga todo:
+
+          * `Ctrl+Shift+P` se resolvía por casualidad (por `keyCode`),
+          * `Ctrl+Alt+T` llegaba como **carácter AltGr** -> el terminal
+            escribía «þ» y después nuestro «opencode» (el «þopencode»),
+          * `Ctrl+Shift+K` ni siquiera se llegaba a recibir.
+
+        El log de VS Code lo decía claro:
+        `Received keydown event - modifiers: [ctrl,shift], code: , …`.
+        Con el scancode real, `code` = «KeyT» y el atajo casa siempre.
+        """
+        scan = user32.MapVirtualKeyW(vk, 0)
+        user32.keybd_event(vk, scan, 0 if down else KEYEVENTF_KEYUP, 0)
         time.sleep(0.012)
 
     @classmethod
@@ -956,21 +974,30 @@ class VSCode(Integration):
                          "(más lenta)" % os.path.basename(KEYBINDINGS))
             return self._palette(hwnd, name, consulta, espera=espera,
                                  limpiar=limpiar)
-        enfocada_antes = self._focused(hwnd)
-        if not self._ensure_focus(hwnd, name, tries=3, wait=0.3):
-            return False
-        if not enfocada_antes:
-            # VS Code acaba de recibir el foco: si se le pulsa el atajo
-            # enseguida lo ignora (en las pruebas se perdía la 1ª
-            # pulsación). Se le da un momento para activarse.
-            time.sleep(0.3)
-        self._hotkey(*teclas)
-        time.sleep(espera)
-        if not self._focused(hwnd):
-            self.log("cancelado en %s: el foco se fue al pulsar %s"
-                     % (name, etiqueta))
-            return False
-        return True
+        # hasta dos intentos: el foco se puede ir porque esté cargando
+        # otra ventana de VS Code o porque el usuario haya clicado. Se
+        # espera 1,2 s y se reintenta UNA vez; si sigue fuera, se cancela
+        # SIN escribir nada (nunca se teclea en la ventana equivocada).
+        for intento in range(2):
+            enfocada_antes = self._focused(hwnd)
+            if not self._ensure_focus(hwnd, name, tries=3, wait=0.3):
+                return False
+            if not enfocada_antes:
+                # VS Code acaba de recibir el foco: si se le pulsa el atajo
+                # enseguida lo ignora (en las pruebas se perdía la 1ª
+                # pulsación). Se le da un momento para activarse.
+                time.sleep(0.3)
+            self._hotkey(*teclas)
+            time.sleep(espera)
+            if self._focused(hwnd):
+                return True
+            if intento == 0:
+                self.log("reintento %s en %s: el foco se fue"
+                         % (etiqueta, name))
+                time.sleep(1.2)
+        self.log("cancelado en %s: el foco se fue al pulsar %s"
+                 % (name, etiqueta))
+        return False
 
     def _palette(self, hwnd, name, query, espera=0.4, limpiar=True):
         """Paleta de comandos (Ctrl+Shift+P) → `query` → Intro, con el
