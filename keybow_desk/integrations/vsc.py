@@ -175,35 +175,51 @@ def monitor_model(device):
     return parts[1].upper() if len(parts) > 1 else ""
 
 
-def _grid(x, y, w, h, cols, rows):
-    out = []
-    cw, ch = w / cols, h / rows
-    for r in range(rows):
-        for c in range(cols):
-            out.append((x + c * cw, y + r * ch, cw, ch))
-    return out
+def malla_rects(x, y, w, h, n, modelo=""):
+    """Rectángulos de `n` ventanas dentro del área (x, y, w, h).
 
+    La malla depende de LA PANTALLA —el mismo criterio que ya usaba la
+    tecla *Mover*—:
 
-def layout_rects(n, x, y, w, h):
-    """Reparto de `n` ventanas dentro del área (x, y, w, h).
+      * BenQ (1920x1080 o modelo BNQ*): SIEMPRE 2x2 y las ventanas de
+        más se colocan ENCIMA de las primeras (`i % 4`) para no perder
+        filas;
+      * LG (2560x1440): 3 columnas con 6 o menos ventanas; 4 columnas
+        con 7 u 8.
 
-      1        pantalla completa
-      2        mitad arriba + mitad abajo (corte horizontal)
-      3 o 4    cuadrícula 2x2
-      5 a 8    MÁXIMO 4 en pantalla (2x2) y el resto solapándose encima:
-               la ventana 5 cubre a la 1, la 6 a la 2, etc.
+    Además 1 ventana = pantalla completa y 2 = mitad arriba/abajo.
 
-    `None` significa «maximizar» (ya no se usa, se mantiene por si acaso).
+    Devuelve `(rects, cols, rows)`.
+
+    OJO: esto vivía SOLO en `_plan_move` (la tecla *Mover*); al ABRIR
+    los proyectos se usaba un 2x2 fijo y en la LG salían cuatro huecos
+    en vez de rellenar la pantalla.
     """
     if n <= 1:
-        return [(x, y, w, h)]
+        return [(x, y, w, h)], 1, 1
     if n == 2:
-        return [(x, y, w, h / 2), (x, y + h / 2, w, h / 2)]
-    if n <= 4:
-        return _grid(x, y, w, h, 2, 2)[:n]
-    # dos capas de 2x2: la segunda por encima de la primera
-    layer = _grid(x, y, w, h, 2, 2)
-    return [layer[i % 4] for i in range(n)]
+        mitad = int(round(h / 2))
+        return ([(x, y, w, mitad), (x, y + mitad, w, h - mitad)], 1, 2)
+    pequena = modelo.startswith("BNQ") or w <= 1920
+    if pequena:
+        cols, rows = 2, 2
+        celdas = 4                    # las de más i % 4 -> solapadas
+    else:
+        cols = 3 if n <= 6 else 4
+        rows = -(-n // cols)          # techo
+        celdas = cols * rows
+    cw, ch = w / cols, h / rows
+    rects = []
+    for i in range(n):
+        r, c = divmod(i % celdas, cols)
+        # bordes calculados como diferencias: la última columna/fila
+        # no se sale del monitor por el redondeo
+        rx = int(round(x + c * cw))
+        ry = int(round(y + r * ch))
+        rw = int(round(x + (c + 1) * cw)) - rx
+        rh = int(round(y + (r + 1) * ch)) - ry
+        rects.append((rx, ry, rw, rh))
+    return rects, cols, rows
 
 _WNDENUM = ctypes.WINFUNCTYPE(ctypes.c_bool, wintypes.HWND, ctypes.c_void_p)
 
@@ -409,21 +425,41 @@ class VSCode(Integration):
 
     @staticmethod
     def _focus(hwnd):
+        """Lleva el foco a la ventana y VERIFICA que lo consiga.
+
+        Windows solo deja robar el foco a quien ha recibido **input
+        reciente** del usuario. Al pulsar una tecla del Keybow la entrada
+        es HID (no de ratón ni de teclado del sistema), así que
+        `SetForegroundWindow` fallaba SIEMPRE: en el registro salían los
+        7 «PASO 1: no se pudo mantener el foco» y **ninguna ventana
+        ejecutaba el comando**.
+
+        El truco: si el primer intento falla, se pulsa ALT (eso concede
+        el derecho a este proceso) y se reintenta.
+        """
         if user32.IsIconic(hwnd):
             user32.ShowWindow(hwnd, 9)          # SW_RESTORE
             time.sleep(0.3)
-        fg = user32.GetForegroundWindow()
-        if fg == hwnd:
-            return True
-        cur = kernel32.GetCurrentThreadId()
-        fg_tid = user32.GetWindowThreadProcessId(fg, None)
-        if fg_tid and cur != fg_tid:
-            user32.AttachThreadInput(cur, fg_tid, True)
-        user32.SetForegroundWindow(hwnd)
-        time.sleep(0.25)
-        if fg_tid and cur != fg_tid:
-            user32.AttachThreadInput(cur, fg_tid, False)
-        return user32.GetForegroundWindow() == hwnd
+        for intento in range(2):
+            fg = user32.GetForegroundWindow()
+            if fg == hwnd:
+                return True
+            cur = kernel32.GetCurrentThreadId()
+            fg_tid = user32.GetWindowThreadProcessId(fg, None)
+            if fg_tid and cur != fg_tid:
+                user32.AttachThreadInput(cur, fg_tid, True)
+            user32.SetForegroundWindow(hwnd)
+            time.sleep(0.25)
+            if fg_tid and cur != fg_tid:
+                user32.AttachThreadInput(cur, fg_tid, False)
+            if user32.GetForegroundWindow() == hwnd:
+                return True
+            if intento == 0:
+                # ALT concede a este proceso el derecho a poner el foco
+                user32.keybd_event(0x12, 0, 0, 0)     # ALT abajo
+                user32.keybd_event(0x12, 0, 2, 0)     # ALT arriba
+                time.sleep(0.3)
+        return False
 
     # ------------------------------------------------------------------ API
     def _folders(self):
@@ -706,8 +742,28 @@ class VSCode(Integration):
             return r.left, r.top, r.right - r.left, r.bottom - r.top
         return None
 
+    @staticmethod
+    def _modelo_de(hwnd):
+        """Modelo del monitor donde está esa ventana (p. ej. GSM7766)."""
+        try:
+            hmon = user32.MonitorFromWindow(hwnd, 2)   # DEFAULTTONEAREST
+            if not hmon:
+                return ""
+            mi = MONITORINFOEXW()
+            mi.cbSize = ctypes.sizeof(MONITORINFOEXW)
+            if user32.GetMonitorInfoW(hmon, ctypes.byref(mi)):
+                return monitor_model(mi.szDevice)
+        except Exception:
+            return ""
+        return ""
+
     def _apply_layout(self, hwnds):
-        """Coloca las ventanas según el número (ver layout_rects)."""
+        """Coloca las ventanas con la malla de SU pantalla (malla_rects).
+
+        Antes se usaba un 2x2 fijo: en la LG salían 4 huecos en vez de
+        rellenar (3 columnas con ≤6 ventanas, 4 con 7 u 8), que es lo
+        que ya hacía la tecla *Mover*.
+        """
         n = len(hwnds)
         if not n:
             return
@@ -716,30 +772,29 @@ class VSCode(Integration):
             self.log("no se pudo obtener el área de trabajo")
             return
         x, y, w, h = area
-        rects = layout_rects(min(n, 8), x, y, w, h)
+        modelo = self._modelo_de(hwnds[0])
+        rects, cols, rows = malla_rects(x, y, w, h, min(n, 8), modelo)
         colocadas = 0
         # Se coloca en orden y con HWND_TOP: cada ventana queda por encima
-        # de la anterior, así la segunda capa (n > 4) tapa a la primera.
+        # de la anterior, así la capa de más (n > celdas) tapa a la primera.
         for i, hwnd in enumerate(hwnds[:8]):
             if i >= len(rects):
                 break
-            rect = rects[i]
+            rx, ry, rw, rh = rects[i]
             try:
-                if rect is None:
-                    user32.ShowWindow(hwnd, SW_MAXIMIZE)
-                else:
-                    # IMPORTANTE: si la ventana está maximizada,
-                    # SetWindowPos no la mueve de sitio; hay que
-                    # restaurarla primero con SW_SHOWNORMAL.
+                # IMPORTANTE: si la ventana está maximizada, SetWindowPos
+                # no la mueve de sitio; hay que restaurarla primero con
+                # SW_SHOWNORMAL.
+                if user32.IsZoomed(hwnd):
                     user32.ShowWindow(hwnd, SW_SHOWNORMAL)
-                    rx, ry, rw, rh = (int(round(v)) for v in rect)
-                    user32.SetWindowPos(hwnd, HWND_TOP, rx, ry, rw, rh,
-                                        SWP_SHOWWINDOW)
+                user32.SetWindowPos(hwnd, HWND_TOP, rx, ry, rw, rh,
+                                    SWP_SHOWWINDOW)
                 colocadas += 1
             except Exception as exc:
                 self.log("no se pudo colocar la ventana %d: %r" % (i, exc))
-        self.log("ventanas colocadas en pantalla: %d/%d (2 capas de 2x2 si "
-                 "hay más de 4)" % (colocadas, n))
+        self.log("ventanas colocadas en pantalla: %d/%d (malla %dx%d%s)"
+                 % (colocadas, n, cols, rows,
+                    " con solape" if n > cols * rows else ""))
 
     def open_project(self, folder):
         """Muestra la terminal de UN proyecto.
@@ -841,30 +896,12 @@ class VSCode(Integration):
         destino = der if en_izq * 2 >= len(wins) else izq
         _ml, dx, dy, dw, dh, dev = destino
 
-        # La BenQ (1920x1080) es pequeña: ahí siempre malla 2x2, y las
-        # ventanas de más se colocan ENCIMA de las primeras (se solapan)
-        # en vez de crear más filas. En la LG se respeta 3 columnas.
         modelo = monitor_model(dev)
-        pequena = modelo.startswith("BNQ") or dw <= 1920
         n = len(wins)
-        if pequena:
-            cols, rows = 2, 2
-            celdas = 4                    # las de más i%4 -> solapadas
-        else:
-            cols = 3 if n <= 6 else 4
-            rows = -(-n // cols)          # techo
-            celdas = cols * rows
-        cw, ch = dw / cols, dh / rows
-        rects = []
-        for i in range(n):
-            r, c = divmod(i % celdas, cols)
-            # bordes calculados como diferencias: la última columna/fila
-            # no se sale del monitor por el redondeo
-            rx = int(round(dx + c * cw))
-            ry = int(round(dy + r * ch))
-            rw = int(round(dx + (c + 1) * cw)) - rx
-            rh = int(round(dy + (r + 1) * ch)) - ry
-            rects.append((rx, ry, rw, rh))
+        # misma malla que al abrir (malla_rects): BenQ siempre 2x2 con
+        # solape, LG de 3 columnas (4 con 7 u 8)
+        rects, cols, rows = malla_rects(dx, dy, dw, dh, n, modelo)
+        celdas = cols * rows
 
         lado = "izquierda" if destino[0] == izq[0] else "derecha"
         malla = "%dx%d%s" % (cols, rows, " con solape" if n > celdas else "")

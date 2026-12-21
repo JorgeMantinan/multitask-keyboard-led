@@ -677,6 +677,26 @@ class OpenCode(Integration):
             else:
                 states.append(raw)
 
+        # «No inventes»: una fila AUTOMÁTICA cuyo proyecto ya no está
+        # abierto (ni sesión ni ventana) se vacía. Se hace DESPUÉS de
+        # calcular los estados para no cazar la transición a TERMINADO,
+        # que se marca justo en este mismo ciclo (si no, desaparecería
+        # el parpadeo de «TERMINADO»).
+        #
+        # Lo FIJADO A MANO se respeta (sigue en su fila para que su
+        # tecla siga funcionando), pero `_paint` no le pone nombre si no
+        # está abierto: la lista solo enseña lo que hay de verdad.
+        for i in range(SLOTS):
+            if i < len(slots) and slots[i]:
+                continue
+            pid = self.slot_project[i]
+            if not pid or pid in by_project:
+                continue
+            if self.slot_done[i] or states[i] in ("done", "running"):
+                continue
+            self.slot_project[i] = None
+            self._painted[i] = ""
+
         self.slot_state = states
         return states
 
@@ -734,10 +754,18 @@ class OpenCode(Integration):
             if state == "open":
                 label, level = "sesión abierta", "warn"
 
-        name = self._project_short(self.slot_project[i])
-        # el nombre se muestra SIEMPRE, también en reposo: al pulsar la
-        # tecla que parpadeaba el rótulo pasa a «sin actividad» y sin la
-        # carpeta no se sabría qué proyecto había en ese botón
+        # El nombre SOLO se muestra si el proyecto está realmente abierto
+        # (o si hay un TERMINADO pendiente, para saber cuál fue). Si no,
+        # una fila FIJADA a mano de un proyecto cerrado aparecía en la
+        # lista como si estuviera abierto («no inventes»).
+        pid = self.slot_project[i]
+        name = ""
+        if pid and (pid in (getattr(self, "_by_project", {}) or {})
+                    or state == "done"):
+            name = self._project_short(pid)
+        # el nombre se muestra también en reposo: al pulsar la tecla que
+        # parpadeaba el rótulo pasa a «sin actividad» y sin la carpeta no
+        # se sabría qué proyecto había en ese botón
         if name:
             label = "%s · %s" % (label, name)
         self.app.post_ui(("status", "slot%d" % (i + 1), label, level))
