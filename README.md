@@ -332,6 +332,7 @@ atajos** que usa la app en vez de pasar por la paleta de comandos:
 | `Ctrl+Shift+I` | `workbench.action.terminal.killAll` | cerrar las terminales restauradas |
 | `Ctrl+Shift+U` | `workbench.action.terminal.new` | crear la terminal nueva |
 | `Ctrl+Shift+Y` | `workbench.action.maximizeAuxiliaryBar` | maximizar la barra secundaria |
+| `Ctrl+Shift+Q` | `workbench.action.terminal.focus` | poner el foco **en la terminal** antes de teclear el comando |
 
 > ⚠️ **Nunca `Ctrl+Alt+…`**: en este teclado **Ctrl+Alt es AltGr**, así
 > que `Ctrl+Alt+T` llegaba a VS Code como el carácter **«þ»** *sin*

@@ -34,6 +34,7 @@ VK_ESCAPE = 0x1B
 VK_KEY_I = 0x49
 VK_KEY_U = 0x55
 VK_KEY_Y = 0x59
+VK_KEY_Q = 0x51
 
 # Atajos propios, definidos en %APPDATA%\Code\User\keybindings.json.
 #
@@ -48,12 +49,14 @@ VK_KEY_Y = 0x59
 ATAJO_KILL = (VK_CONTROL, VK_SHIFT, VK_KEY_I)   # Kill All Terminals
 ATAJO_NEW = (VK_CONTROL, VK_SHIFT, VK_KEY_U)    # Create New Terminal
 ATAJO_MAX = (VK_CONTROL, VK_SHIFT, VK_KEY_Y)    # Maximize Secondary Side Bar
+ATAJO_FOCUS = (VK_CONTROL, VK_SHIFT, VK_KEY_Q)  # Focus Terminal
 
 KEYBINDINGS = os.path.join(os.environ.get("APPDATA", ""),
                            "Code", "User", "keybindings.json")
 COMANDOS_ATAJO = ("workbench.action.terminal.killAll",
                   "workbench.action.terminal.new",
-                  "workbench.action.maximizeAuxiliaryBar")
+                  "workbench.action.maximizeAuxiliaryBar",
+                  "workbench.action.terminal.focus")
 
 
 def _hay_atajos():
@@ -697,20 +700,27 @@ class VSCode(Integration):
                         continue
                     time.sleep(1.6)
                     if command:
-                        if not self._ensure_focus(hwnd, nombre, tries=2,
-                                                  wait=0.25):
-                            self.log("sin foco al escribir el comando en %s"
+                        # foco en LA TERMINAL (no en el editor): si no,
+                        # el comando se escribiría en el fichero y la
+                        # consola se quedaría en PowerShell
+                        if not self._atajo(hwnd, nombre, ATAJO_FOCUS,
+                                           "Terminal: Focus Terminal",
+                                           "el foco de la terminal",
+                                           espera=0.3, limpiar=False):
+                            self.log("sin terminal en %s, se salta"
                                      % nombre)
                             continue
-                        # el foco debe estar en la terminal NUEVA: si el
-                        # usuario ha cambiado de ventana, el comando se
-                        # escribiría en la consola de opencode
                         if not self._focused(hwnd):
                             self.log("cancelado en %s: el foco se fue "
                                      "antes del comando" % nombre)
                             continue
                         self._type(command)
                         time.sleep(0.3)
+                        if not self._focused(hwnd) and not self._ensure_focus(
+                                hwnd, nombre, tries=2, wait=0.25):
+                            self.log("sin foco al pulsar Intro en %s"
+                                     % nombre)
+                            continue
                         self._enter()
                         time.sleep(0.4)
                     hechas += 1
@@ -937,11 +947,20 @@ class VSCode(Integration):
                     user32.SetWindowPos(hwnd, HWND_TOP, rx, ry, rw, rh,
                                         SWP_SHOWWINDOW)
                     colocadas += 1
-                    # mover rehace el layout y VS Code se olvida de tener
-                    # la barra secundaria maximizada: se vuelve a pedir
-                    self._maximizar_sidebar(hwnd, nombre)
                 except Exception as exc:
                     self.log("no se pudo mover una ventana: %r" % exc)
+            # SEGUNDA PASADA: el maximize se re-pide DESPUÉS, para que el
+            # movimiento vaya TODO JUNTO (antes, con el maximize dentro
+            # del bucle, cada ventana se movía y se esperaba ~0,8 s -> se
+            # pasaban una a una).
+            for i, (hwnd, nombre) in enumerate(plan["wins"]):
+                if self.stopped():
+                    break
+                try:
+                    self._maximizar_sidebar(hwnd, nombre)
+                except Exception as exc:
+                    self.log("no se pudo maximizar %s: %r"
+                             % (nombre, exc))
             _x, _y, w, h = plan["area"]
             self.log("reorganizadas %d/%d ventanas -> pantalla %s (%s) "
                      "malla %s en %dx%d%s"
@@ -1182,18 +1201,31 @@ class VSCode(Integration):
                     continue
                 time.sleep(1.6)                # creación del terminal
                 if command:
-                    if not self._ensure_focus(hwnd, name, tries=2, wait=0.25):
-                        self.log("PASO 2: sin foco al escribir el comando "
-                                 "en %s" % name)
+                    # El foco debe estar en LA TERMINAL, no solo en la
+                    # ventana: si queda en el editor, el comando se
+                    # escribía en el fichero y la consola se quedaba en
+                    # PowerShell (lo que pasaba con «designed»).
+                    if not self._atajo(hwnd, name, ATAJO_FOCUS,
+                                       "Terminal: Focus Terminal",
+                                       "el foco de la terminal",
+                                       espera=0.3, limpiar=False):
+                        self.log("PASO 2: sin terminal en %s, se salta"
+                                 % name)
                         continue
-                    # el foco debe seguir en ESTA ventana: si se fue, el
-                    # comando se escribiría en la consola de opencode
                     if not self._focused(hwnd):
                         self.log("PASO 2: cancelado en %s, el foco se fue "
                                  "antes del comando" % name)
                         continue
                     self._type(command)
                     time.sleep(0.3)
+                    # si el foco se fue mientras se tecleaba, se recupera
+                    # y se pulsa Intro AQUÍ: el texto ya está en la
+                    # terminal, solo faltaba ejecutarlo
+                    if not self._focused(hwnd) and not self._ensure_focus(
+                            hwnd, name, tries=2, wait=0.25):
+                        self.log("PASO 2: sin foco al pulsar Intro en %s"
+                                 % name)
+                        continue
                     self._enter()
                     time.sleep(0.4)
             except Exception as exc:
