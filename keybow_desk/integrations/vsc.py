@@ -18,6 +18,7 @@ import ctypes
 import os
 import shutil
 import subprocess
+import threading
 import time
 from ctypes import wintypes
 
@@ -339,6 +340,7 @@ class VSCode(Integration):
         super().__init__(app, conf)
         self.busy = False
         self.last_result = ""
+        self._gen_max = 0        # «generación» del maximize en 2º plano
 
     # ------------------------------------------------------------ utilidades
     @staticmethod
@@ -949,18 +951,6 @@ class VSCode(Integration):
                     colocadas += 1
                 except Exception as exc:
                     self.log("no se pudo mover una ventana: %r" % exc)
-            # SEGUNDA PASADA: el maximize se re-pide DESPUÉS, para que el
-            # movimiento vaya TODO JUNTO (antes, con el maximize dentro
-            # del bucle, cada ventana se movía y se esperaba ~0,8 s -> se
-            # pasaban una a una).
-            for i, (hwnd, nombre) in enumerate(plan["wins"]):
-                if self.stopped():
-                    break
-                try:
-                    self._maximizar_sidebar(hwnd, nombre)
-                except Exception as exc:
-                    self.log("no se pudo maximizar %s: %r"
-                             % (nombre, exc))
             _x, _y, w, h = plan["area"]
             self.log("reorganizadas %d/%d ventanas -> pantalla %s (%s) "
                      "malla %s en %dx%d%s"
@@ -971,7 +961,28 @@ class VSCode(Integration):
             self.status("ventanas en la pantalla %s · %d/%d"
                         % (plan["lado"], colocadas, len(plan["wins"])), "ok")
         finally:
+            # Se libera YA: el maximize va en un hilo aparte. Si se
+            # esperara aquí, «Mover» seguiría bloqueado varios segundos
+            # (~0,4 s por ventana) con el movimiento ya terminado y
+            # saldría «Espera: hay una apertura en curso».
             self.busy = False
+        # maximize en 2º plano: se corta solo si empieza otra operación
+        # (otra generación), si hay otra apertura en curso o si la app
+        # se para
+        self._gen_max += 1
+        threading.Thread(target=self._maximizar_todo,
+                         args=(list(plan["wins"]), self._gen_max),
+                         daemon=True, name="vsc-max").start()
+
+    def _maximizar_todo(self, wins, gen):
+        """Re-pide el maximize a cada ventana en segundo plano."""
+        for hwnd, nombre in wins:
+            if self.stopped() or self._gen_max != gen or self.busy:
+                return                       # empezó otra cosa: se corta
+            try:
+                self._maximizar_sidebar(hwnd, nombre)
+            except Exception as exc:
+                self.log("no se pudo maximizar %s: %r" % (nombre, exc))
 
     def _ensure_focus(self, hwnd, name, tries=3, wait=0.7):
         """Enfoca y VERIFICA que siga enfocado antes de escribir.
