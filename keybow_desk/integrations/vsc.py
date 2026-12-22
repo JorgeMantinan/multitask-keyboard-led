@@ -1023,7 +1023,7 @@ class VSCode(Integration):
             return False
 
     def _atajo(self, hwnd, name, teclas, consulta, etiqueta,
-               espera=0.4, limpiar=True):
+               espera=0.4, limpiar=True, previo=0.0):
         """Ejecuta un atajo de `keybindings.json` en la ventana de destino.
 
         Es el camino RÁPIDO (~0,4 s) y el más SEGURO: no se teclea
@@ -1054,6 +1054,12 @@ class VSCode(Integration):
                 # enseguida lo ignora (en las pruebas se perdía la 1ª
                 # pulsación). Se le da un momento para activarse.
                 time.sleep(0.3)
+                if previo:
+                    # además, al poner el foco VS Code restaura su
+                    # terminal inicial: hay que esperar a que aparezca
+                    # para poder matarla (si no, queda el PowerShell
+                    # suelto junto al nuestro)
+                    time.sleep(previo)
             self._hotkey(*teclas)
             time.sleep(espera)
             if self._focused(hwnd):
@@ -1176,6 +1182,21 @@ class VSCode(Integration):
         if ordered:
             self._apply_layout(ordered)
 
+        # 2b) UN foco por ventana y UNA espera compartida.
+        #
+        # La terminal «inicial» que VS Code restaura se dispara al PONER
+        # EL FOCO en la ventana. Como en el paso 3 se enfocaba y se
+        # mataba en el mismo instante, la restauración llegaba DESPUÉS y
+        # quedaban DOS terminales: el PowerShell suelto + la nuestra con
+        # `opencode --continue` (el fallo de «no cierra los powershell»).
+        # Aquí se enfoca todo primero, se deja1,5 s a que aparezcan y
+        # después sí se mata.
+        for hwnd in ordered:
+            if self.stopped():
+                break
+            self._focus(hwnd)
+        time.sleep(1.5)
+
         # 3) terminal + opencode en cada ventana (en el MISMO orden en que
         # se han colocado, para que la ventana maximizada quede detrás)
         command = (self.conf.get("command") or "opencode --continue").strip()
@@ -1197,7 +1218,8 @@ class VSCode(Integration):
             try:
                 if not self._atajo(hwnd, name, ATAJO_KILL,
                                    "Terminal: Kill All Terminals",
-                                   "cerrar las terminales", espera=0.4):
+                                   "cerrar las terminales", espera=0.4,
+                                   previo=1.2):
                     continue
                 time.sleep(0.3)
             except Exception as exc:

@@ -298,10 +298,12 @@ Si hay PR, el LED parpadea en magenta; se apaga al pulsar la tecla.
    `Terminal: Kill All Terminals` → `Terminal: Create New Terminal` →
    el comando configurado. **Resultado: UNA sola terminal por ventana.**
 
-   El paso de matar sirve para llevarse las terminales que VS Code
-   **restaura de la sesión anterior**: sin él, cada ventana se quedaba
-   con dos (la vacía restaurada + la nueva) y la vacía estorbaba al
-   ampliar el panel de terminales.
+   El paso de matar sirve para llevarse la terminal que VS Code
+   **restaura al poner el foco en la ventana**: por eso antes de matar
+   se enfoca todo primero y se espera 1,5 s — si se mataba nada más
+   enfocar, la restauración llegaba después y quedaban DOS (el
+   PowerShell suelto + la de `opencode`), que es justo lo que estorbaba
+   al ampliar el panel de terminales.
 
 Se usa la paleta y no un atajo con `` ` `` porque la distribución del
 teclado puede no tener esa tecla (p. ej. en español) y así no depende del
