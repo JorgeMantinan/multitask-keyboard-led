@@ -39,6 +39,7 @@ monitores.
 - [Ficheros de configuración](#ficheros-de-configuración)
 - [Solución de problemas](#solución-de-problemas)
 - [Estructura del proyecto](#estructura-del-proyecto)
+- [Seguridad (DevSecOps)](#seguridad-devsecops)
 - [Licencia](#licencia)
 
 ---
@@ -497,6 +498,33 @@ multitask-keyboard-led/
       ├─ vsc.py                apertura de VS Code, terminales y malla entre pantallas
       └─ lg.py                 DDC/CI (dxva2.dll), estricto por pantalla
 ```
+
+---
+
+## Seguridad (DevSecOps)
+
+Toda la cadena está en el repo y corre **en cada push y en cada PR**:
+
+| Eslabón | Dónde queda |
+|---|---|
+| Secret scanning (**Gitleaks**) | pestaña **Security** + artefacto `gitleaks-results.sarif` |
+| **SAST** (CodeQL · `python` + `actions`) | pestaña **Security** |
+| **SCA** (`pip-audit` + Trivy) + **SBOM** CycloneDX | el run se pone en rojo si hay HIGH/CRITICAL; el SBOM queda como artefacto |
+| **Dependency Review** | en cada PR (`fail-on-severity: high`) |
+| **OpenSSF Scorecard** | pestaña **Security** (en push y cada semana) |
+| **Dependabot** (`pip` + `github-actions`) | PRs semanales agrupados + security updates automáticos |
+| Secret scanning nativo + **push protection** | activos en el repo |
+
+**La rama `main` está protegida**: los 4 jobs de `security.yml` son
+**obligatorios** para fusionar cualquier PR (`enforce_admins: false`,
+es decir, con *bypass* para el propietario, para seguir pudiendo
+empujar directo).
+
+Las acciones van **fijadas por SHA** (nada de `@v4` movible) y las
+dependencias del CI por **versión exacta** (`pnpm@11.29.2`,
+`pip-audit==2.10.1`).
+
+Para reportar una vulnerabilidad, ver [`SECURITY.md`](SECURITY.md).
 
 ---
 
