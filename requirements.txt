@@ -1,5 +1,5 @@
 pyserial>=3.5
-requests>=2.31
+requests>=2.34.2
 winrt-Windows.UI.Notifications
 winrt-Windows.UI.Notifications.Management
 winrt-Windows.Foundation
