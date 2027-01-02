@@ -290,7 +290,7 @@ Si hay PR, el LED parpadea en magenta; se apaga al pulsar la tecla.
    | nº de ventanas | reparto |
    |---|---|
    | 1 | pantalla completa |
-   | 2 | mitad arriba + mitad abajo |
+   | 2 | **en vertical**: una al lado de otra (antes iban apiladas, en horizontal) |
    | 3–4 | cuadrícula 2×2 |
    | **5–8** | **máximo 4 en pantalla (2×2) y el resto solapándose encima** |
 

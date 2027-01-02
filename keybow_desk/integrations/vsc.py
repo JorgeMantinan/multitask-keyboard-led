@@ -202,8 +202,13 @@ def malla_rects(x, y, w, h, n, modelo=""):
     if n <= 1:
         return [(x, y, w, h)], 1, 1
     if n == 2:
-        mitad = int(round(h / 2))
-        return ([(x, y, w, mitad), (x, y + mitad, w, h - mitad)], 1, 2)
+        # DOS ventanas: en VERTICAL (una al lado de otra), no en
+        # horizontal. Antes se partían en dos bandas de ancho completo
+        # una encima de otra (corte horizontal) y quedaban muy bajas:
+        # con el corte vertical cada ventana es alta y se aprovecha
+        # mejor la pantalla. Vale para AMBAS pantallas (LG y BenQ).
+        ancho = int(round(w / 2))
+        return ([(x, y, ancho, h), (x + ancho, y, w - ancho, h)], 2, 1)
     pequena = modelo.startswith("BNQ") or w <= 1920
     if pequena:
         cols, rows = 2, 2
