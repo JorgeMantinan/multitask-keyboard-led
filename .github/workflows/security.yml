@@ -200,13 +200,19 @@ jobs:
         if: hashFiles('package-lock.json') != ''
         run: npm audit --omit=dev --audit-level=high
 
+      # --- pnpm: la action oficial, fijada por SHA (no un `npm install -g`
+      # dentro de `run:`, que Scorecard marca como dependencia sin fijar)
+      - name: Setup pnpm
+        if: hashFiles('pnpm-lock.yaml') != ''
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+        with:
+          version: 11.29.2          # run_install por defecto: no hace nada
+
       - name: Audit pnpm (produccion)
         id: audit-pnpm
         continue-on-error: true
         if: hashFiles('pnpm-lock.yaml') != ''
-        run: |
-          npm install -g pnpm@11.29.2
-          pnpm audit --prod --audit-level high
+        run: pnpm audit --prod --audit-level high
 
       - name: Audit yarn (produccion)
         id: audit-yarn
@@ -216,15 +222,20 @@ jobs:
           corepack enable
           yarn audit --groups dependencies --level high
 
+      # --- pip: la action oficial de PyPA, fijada por SHA. Mismo
+      # comportamiento que antes: audita requirements.txt y pasa el
+      # flag `--strict` a pip-audit (sin él el run se pondría en rojo
+      # por algo que no es una vulnerabilidad).
       - name: Audit pip (produccion)
         id: audit-pip
         continue-on-error: true
         # Sin --disable-pip: ese flag exige requirements con hashes o --no-deps
         # y el error de CLI dejaria el run en rojo sin ser una vulnerabilidad.
         if: hashFiles('requirements.txt') != ''
-        run: |
-          python -m pip install --quiet pip-audit==2.10.1
-          pip-audit -r requirements.txt --strict
+        uses: pypa/gh-action-pip-audit@1220774d901786e6f652ae159f7b6bc8fea6d266 # v1.1.0
+        with:
+          inputs: -r requirements.txt
+          internal-be-careful-extra-flags: --strict
 
       # --- gate --------------------------------------------------------------
       # Unico punto donde el job falla. `outcome` es 'failure' cuando el paso
