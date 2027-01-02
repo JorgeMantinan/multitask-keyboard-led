@@ -234,7 +234,7 @@ jobs:
         if: hashFiles('requirements.txt') != ''
         uses: pypa/gh-action-pip-audit@1220774d901786e6f652ae159f7b6bc8fea6d266 # v1.1.0
         with:
-          inputs: -r requirements.txt
+          inputs: requirements.txt     # son FICHEROS, no flags (-r daba error)
           internal-be-careful-extra-flags: --strict
 
       # --- gate --------------------------------------------------------------
